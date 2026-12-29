@@ -177,12 +177,20 @@ module.exports = [
     id: 'gift', icon: '🎁', weight: 4,
     offer: () => ({ label: 'Hộp may rủi: được thưởng to hoặc gặp xui' }),
     play(g) {
-      const roll = g.rand(4);
+      // chỉ giữ những kết quả làm được ngay lúc này, kết quả nào cũng có thông báo rõ
       const fwd = g.reachable(g.p, g.pos, g.pos + 10);
-      if (roll === 0 && fwd) { if (fwd.victim) g.capture(fwd.victim.p, fwd.victim.h); g.move(g.p, g.h, fwd.to, false); }
-      else if (roll <= 1) return 'reroll';
-      else if (roll === 2) g.freeze(g.p.id);
-      else g.move(g.p, g.h, -1);
+      const outcomes = [
+        fwd && (() => {
+          g.announce('🍀', 'MAY MẮN! Phi thêm 10 bước');
+          if (fwd.victim) g.capture(fwd.victim.p, fwd.victim.h);
+          g.move(g.p, g.h, fwd.to, false);
+        }),
+        () => { g.announce('🍀', 'MAY MẮN! Được đổ xúc xắc thêm 1 lần'); return 'reroll'; },
+        () => { g.announce('🍀', 'MAY MẮN! Ngựa này được khiên đến lượt sau'); g.shield(g.h); },
+        () => { g.announce('💀', 'XUI QUÁ! Bị đóng băng, mất lượt kế tiếp'); g.freeze(g.p.id); },
+        () => { g.announce('💀', 'XUI QUÁ! Ngựa bị đưa về chuồng'); g.move(g.p, g.h, -1); },
+      ].filter(Boolean);
+      return pick(g, outcomes)();
     },
     bot: () => 4,
   },
