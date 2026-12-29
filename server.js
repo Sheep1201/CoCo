@@ -76,7 +76,7 @@ function sendFile(req, res, full) {
 }
 const page = (res, status, body) => {
   res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
-  res.end(`<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>🎲 Cờ cùng các tuất</title><style>
+  res.end(`<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>🎲 Cờ cùng các Tuất</title><style>
 body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle at top,#2e7d5b,#10382c);font:16px system-ui;color:#14233b}
 main{width:min(420px,92vw);background:#fffaf0;border-radius:18px;padding:22px;box-shadow:0 12px 40px #0006;text-align:center}
 button,input{font:inherit;border-radius:12px;padding:13px;border:2px solid #c9b98a;box-sizing:border-box}
@@ -86,7 +86,7 @@ button small{display:block;font-weight:500;opacity:.85}
 a{color:#1e6fd0;font-weight:700}
 </style><main>${body}</main></html>`);
 };
-const home = (res, message = '', status = 200) => page(res, status, `<h2>🎲 Cờ cùng các tuấtu</h2>${message && `<p><b>${message}</b></p>`}
+const home = (res, message = '', status = 200) => page(res, status, `<h2>🎲 Cờ cùng các Tuất</h2>${message && `<p><b>${message}</b></p>`}
 <form method="post" action="/new">${Object.entries(GAMES).map(([id, g]) => `<button name="game" value="${id}">Tạo phòng ${g.title}<small>${g.note}</small></button>`).join('')}</form>
 <form class="join" action="/go"><input name="code" maxlength="4" required placeholder="MÃ PHÒNG" autocomplete="off"><button>Vào</button></form>`);
 const go = (res, to) => { res.writeHead(303, { Location: to }); res.end(); };
