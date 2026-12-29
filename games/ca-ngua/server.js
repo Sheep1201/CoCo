@@ -89,13 +89,14 @@ function legalMoves(p, dice) {
         const o = occupant(cellOf(p.seat, to));
         if (!blocked && !(o && (o.p === p || shielded(o)))) moves.push({ h, to, kind: 'walk', kick: o ? o.p.id : null });
       }
-      // Luật bay: đổ được 1, bay tới ô lên chuồng ⌂ gần nhất phía trước của đối thủ / chuồng trống; không đá, không bị cản
+      // Luật bay: đổ được 1, bay tới ô lên chuồng ⌂ gần nhất phía trước của đối thủ / chuồng trống; quân địch đứng ở ô đó bị đá, quân ở giữa đường thì cản
       if (S.settings.fly && dice.includes(1)) {
         const to = (Math.floor((pos + 1) / PER_ARM) + 1) * PER_ARM - 1; // cửa chuồng cách ô xuất quân 13k - 1 ô
         if (to < gate && to - pos > 1) {
           let clear = true;
-          for (let i = pos + 1; i <= to; i++) if (occupant(cellOf(p.seat, i))) clear = false;
-          if (clear) moves.push({ h, to, kind: 'fly', kick: null });
+          for (let i = pos + 1; i < to; i++) if (occupant(cellOf(p.seat, i))) clear = false;
+          const o = occupant(cellOf(p.seat, to));
+          if (clear && !(o && (o.p === p || shielded(o)))) moves.push({ h, to, kind: 'fly', kick: o ? o.p.id : null });
         }
       }
     } else if (pos === gate) {
@@ -181,6 +182,8 @@ function cardTools(p, h) {
     },
     shield: (i) => { S.shield[hkey(p.id, i)] = true; },
     freeze: (id) => { S.frozen[id] = true; },
+    // báo kết quả cho mọi người (nhật ký + bảng thông báo)
+    announce(icon, text) { log(`${icon} ${p.name}: ${text}`); fx({ type: 'cardplay', by: p.id, icon, text }); },
   };
 }
 function cardOptions(p, h) {
@@ -204,12 +207,16 @@ function capture(p, h, victim, vh) {
 }
 function playCard(k) {
   const p = cur(), { h } = S.card, c = S.card.options[k];
+  const from = S.horses[p.id][h];
   S.card = null; S.anim = 600;
   const card = CARDS.find((x) => x.id === c.kind);
   if (card) {
     log(`🃏 ${p.name}: ${c.label}`);
     fx({ type: 'cardplay', by: p.id, icon: c.icon, text: c.label });
-    if (card.play(cardTools(p, h), c) === 'reroll') { S.phase = 'roll'; S.moves = []; S.streak = Math.max(0, S.streak - 1); return; }
+    const result = card.play(cardTools(p, h), c);
+    // thẻ đưa ngựa tới một ô thẻ bài khác thì được bốc tiếp
+    if (S.horses[p.id][h] !== from && openCard(p, h)) return;
+    if (result === 'reroll') { S.phase = 'roll'; S.moves = []; S.streak = Math.max(0, S.streak - 1); return; }
   }
   endMove();
 }
@@ -270,20 +277,24 @@ function doMove(k) {
   const p = cur(), m = S.moves[k], from = S.horses[p.id][m.h];
   S.anim = m.kind === 'walk' ? (m.to - from) * 170 : 400;
   if (m.kick !== null) { const o = occupant(cellOf(p.seat, m.to)); capture(p, m.h, o.p, o.h); }
-  if (m.kind === 'fly') { fx({ type: 'fly', by: p.id, h: m.h }); S.anim = 1500; log(`🕊️ ${p.name} bay ngựa ${m.h + 1}`); }
+  if (m.kind === 'fly') { fx({ type: 'fly', by: p.id, h: m.h }); S.anim = 1500 + (m.kick !== null ? 4600 : 0); log(`🕊️ ${p.name} bay ngựa ${m.h + 1}`); }
   S.horses[p.id][m.h] = m.to;
   if (m.kind === 'exit') log(`🐎 ${p.name} xuất quân`);
   if (m.kind === 'climb') { fx({ type: 'climb', by: p.id, rank: m.to - trackLen() + 1 }); log(`⭐ ${p.name} lên chuồng bậc ${m.to - trackLen() + 1}`); }
   if (hasWon(p)) return finish(p.id);
-  const at = S.settings.cards && m.to < trackLen() ? S.cells.indexOf(cellOf(p.seat, m.to)) : -1;
-  if (at >= 0) {
-    S.cells.splice(at, 1);
-    S.card = { h: m.h, options: cardOptions(p, m.h) }; S.phase = 'card'; S.moves = [];
-    fx({ type: 'card', by: p.id });
-    log(`🃏 ${p.name} mở được thẻ bài`);
-    return;
-  }
+  if (openCard(p, m.h)) return;
   endMove();
+}
+// Ngựa đang đứng trên ô thẻ bài thì mở thẻ
+function openCard(p, h) {
+  const pos = S.horses[p.id][h];
+  const at = S.settings.cards && pos >= 0 && pos < trackLen() ? S.cells.indexOf(cellOf(p.seat, pos)) : -1;
+  if (at < 0) return false;
+  S.cells.splice(at, 1);
+  fx({ type: 'card', by: p.id });
+  S.card = { h, n: S.fxN, options: cardOptions(p, h) }; S.phase = 'card'; S.moves = [];
+  log(`🃏 ${p.name} mở được thẻ bài`);
+  return true;
 }
 
 // Máy chọn nước: lên chuồng > đá ngựa > xuất quân > đi xa nhất
@@ -417,7 +428,7 @@ function act(token, m) {
       S.anim = 0; log(`⏭️ ${cur().name} bỏ lượt`); nextTurn(); return;
     case 'card': {
       const k = Number(m.k);
-      if (!S.started || S.phase !== 'card' || cur().token !== token || m.rolls !== S.rolls || !S.card.options[k]) throw 'Không chọn được thẻ';
+      if (!S.started || S.phase !== 'card' || cur().token !== token || m.rolls !== S.rolls || m.card !== S.card.n || !S.card.options[k]) throw 'Không chọn được thẻ';
       playCard(k); return;
     }
     case 'kick': {
