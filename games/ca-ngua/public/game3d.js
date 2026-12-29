@@ -565,7 +565,13 @@ async function drawHorses(animate, events = []) {
     const special = events.find((x) => (x.type === 'fly' || x.type === 'jump') && x.by === w.p.id && x.h === w.h);
     if (special) {
       const to = place(w.p.seat, w.h, w.pos);
-      if (special.type === 'fly') await flyTo(w.o, to); else await moveArc(w.o, to, 800, 2.2);
+      if (special.type === 'fly' && victim) { // bay tới ô kế bên rồi ra đòn
+        back.delete(vk);
+        const near = place(w.p.seat, w.h, w.pos - 1), vp = S.players.find((p) => p.id === e.victim);
+        await flyTo(w.o, near);
+        await killScene(w.o, victim.o, to, victim.q, e.style, `${esc(w.p.name)} hạ ${esc(vp.name)}`, w.p.seat);
+        victim.settle();
+      } else if (special.type === 'fly') await flyTo(w.o, to); else await moveArc(w.o, to, 800, 2.2);
       w.settle(); continue;
     }
     const dir = w.pos > w.from ? 1 : -1;
