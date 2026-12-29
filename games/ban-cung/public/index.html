@@ -1,0 +1,138 @@
+<!doctype html><html lang="vi"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes"><title>Đấu cung người que</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}[hidden]{display:none!important}
+body{margin:0;height:100dvh;overflow:hidden;font:700 15px system-ui;color:#14233b;user-select:none;-webkit-user-select:none}
+canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none}
+button,input{font:inherit;border:2px solid #14233b;border-radius:12px;padding:8px 12px;background:#fff;color:#14233b}
+button:disabled{opacity:.4}
+#moves{position:fixed;left:max(10px,env(safe-area-inset-left));bottom:10px;display:flex;gap:10px}
+#moves button{width:64px;height:52px;font-size:22px}
+#skip{position:fixed;right:max(10px,env(safe-area-inset-right));bottom:10px}
+#menu{position:fixed;inset:0;display:flex;background:#06101eaa;overflow:auto;padding:8px}
+#box{margin:auto;width:min(460px,100%);background:#fffaf0;border-radius:16px;padding:12px;text-align:center}
+#box div{margin:5px 0}
+#msg{position:fixed;left:50%;top:70px;transform:translateX(-50%);background:#b00020;color:#fff;padding:6px 12px;border-radius:10px;z-index:9}
+@media(orientation:portrait){body::after{content:'🔄 Xoay ngang điện thoại để chơi';position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#fffaf0;z-index:8}}
+</style></head><body>
+<canvas id="c"></canvas>
+<div id="moves" hidden><button data-t="move" data-d="-1">◀</button><button data-t="move" data-d="1">▶</button></div>
+<button id="skip" data-t="skip" hidden>Bỏ lượt ⏭</button>
+<div id="menu" hidden><div id="box"></div></div><div id="msg" hidden></div>
+<script>
+const $ = (i) => document.getElementById(i), cv = $('c'), g = cv.getContext('2d');
+let token = sessionStorage.getItem('tk');
+if (!token) { token = Math.random().toString(36).slice(2) + Date.now().toString(36); sessionStorage.setItem('tk', token); }
+let S = null, W, H, sc, ox, oy, drag = null, fly = null, seen = 0, gid, html = '';
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+async function send(type, data = {}) {
+  const r = await fetch('action', { method: 'POST', body: JSON.stringify({ ...data, type, token }) }).catch(() => null);
+  if (r && r.ok) return;
+  $('msg').textContent = r ? (await r.json()).error : 'Mất kết nối'; $('msg').hidden = false;
+  setTimeout(() => $('msg').hidden = true, 1800);
+}
+function resize() {
+  W = innerWidth; H = innerHeight; const d = devicePixelRatio || 1; cv.width = W * d; cv.height = H * d; g.setTransform(d, 0, 0, d, 0, 0);
+  sc = Math.min(W / 1600, H / 800); ox = (W - 1600 * sc) / 2; oy = H - 820 * sc;
+}
+addEventListener('resize', resize); resize();
+const myTurn = () => S && S.started && S.winner === null && S.phase === 'aim' && S.players[S.turn].id === S.me;
+const groundAt = (x) => { const i = Math.max(0, Math.min(79, Math.floor(x / 20))), f = Math.max(0, Math.min(1, x / 20 - i)); return S.ground[i] * (1 - f) + S.ground[i + 1] * f; };
+
+// Kéo ở đâu cũng được: kéo ra sau để căng, lên xuống để chỉnh góc
+const aim = () => { const dx = drag.x0 - drag.x, dy = drag.y0 - drag.y, len = Math.hypot(dx, dy); return len < 20 ? null : { angle: Math.atan2(-dy, dx), power: Math.min(1, len / Math.min(220, H * .55)) }; };
+cv.onpointerdown = (e) => { if (!myTurn()) return; cv.setPointerCapture(e.pointerId); drag = { x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY }; };
+cv.onpointermove = (e) => { if (drag) { drag.x = e.clientX; drag.y = e.clientY; } };
+cv.onpointerup = () => { if (!drag) return; const a = aim(); drag = null; if (a && myTurn()) send('shoot', a); };
+cv.onpointercancel = () => drag = null;
+
+function ui() {
+  const host = S.isHost, joined = S.me !== null || host;
+  $('moves').hidden = !myTurn();
+  $('skip').hidden = !(host && S.started && S.winner === null && S.phase === 'aim' && !S.players[S.turn].bot && !myTurn());
+  $('menu').hidden = S.started && S.winner === null && joined;
+  if ($('menu').hidden) return;
+  const b = (label, t, v = '', off = false) => `<button data-t="${t}" data-v="${v}" ${off ? 'disabled' : ''}>${label}</button>`;
+  let h;
+  if (!joined) h = '<h3>🏹 Đấu cung người que</h3><form id="join"><input id="name" maxlength="14" placeholder="Tên của bạn" required> <button>Vào</button></form>';
+  else if (S.winner !== null) { const w = S.players.find((p) => p.id === S.winner); h = `<h2>🏆 ${w ? esc(w.name) + ' thắng!' : 'Hòa!'}</h2>${host ? b('Chơi lại', 'reset') : 'Chờ chủ phòng...'}`; }
+  else h = `<div>Link mời: <span style="user-select:all">${location.href}</span></div><div>${S.players.map((p) => `<span style="color:${p.color}">● ${esc(p.name)}${p.id === S.me ? ' (bạn)' : ''}</span>`).join(' &nbsp; ')}</div>` + (!host ? 'Chờ chủ phòng bắt đầu...' :
+    `<div>${b('🤖 Thêm máy', 'addbot', '', S.players.length >= 4)} ${b('Bớt máy', 'kickbot')}</div><div>Bản đồ: ${[['random', 'Ngẫu nhiên'], ['hills', 'Đồi'], ['valley', 'Thung lũng'], ['mountain', 'Núi giữa']].map(([v, n]) => b((S.map === v ? '✔ ' : '') + n, 'map', v)).join(' ')}</div>` +
+    `<div>Máy: ${['Dễ', 'Vừa', 'Khó'].map((n, i) => b((S.level === i ? '✔ ' : '') + n, 'level', i)).join(' ')}</div><div>${b('Bắt đầu ▶', 'start', '', S.players.length < 2)}</div>`);
+  if (h !== html) $('box').innerHTML = html = h;
+}
+addEventListener('click', (e) => {
+  const b = e.target.closest('[data-t]'); if (!b) return;
+  const t = b.dataset.t;
+  send(t, { dir: Number(b.dataset.d), value: t === 'level' ? Number(b.dataset.v) : b.dataset.v });
+});
+addEventListener('submit', (e) => { e.preventDefault(); send('join', { name: $('name').value }); });
+
+const line = (pts, c, w) => { g.strokeStyle = c; g.lineWidth = w; g.lineCap = g.lineJoin = 'round'; g.beginPath(); pts.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke(); };
+const text = (t, x, y, size, c = '#14233b', align = 'center') => { g.font = `800 ${size}px system-ui`; g.textAlign = align; g.fillStyle = c; g.fillText(t, x, y); };
+function arrow(x, y, a) {
+  const c = Math.cos(a), s = Math.sin(a);
+  line([[x - c * 34, y - s * 34], [x, y]], '#5d4037', 3);
+  line([[x - Math.cos(a - .5) * 11, y - Math.sin(a - .5) * 11], [x, y], [x - Math.cos(a + .5) * 11, y - Math.sin(a + .5) * 11]], '#263238', 3);
+}
+function archer(p, turn) {
+  const y = groundAt(p.x), c = p.hp > 0 ? p.color : '#777';
+  if (p.hp <= 0) { line([[p.x - 40, y - 5], [p.x + 25, y - 5]], c, 5); g.beginPath(); g.arc(p.x + 36, y - 11, 11, 0, 7); g.stroke(); return; }
+  const a = turn && drag && aim(), others = S.players.find((q) => q !== p && q.hp > 0);
+  const angle = a ? a.angle : others && others.x < p.x ? Math.PI : 0, pull = a ? a.power : 0;
+  line([[p.x - 11, y], [p.x, y - 32], [p.x + 11, y]], c, 5); line([[p.x, y - 32], [p.x, y - 64]], c, 5);
+  g.beginPath(); g.arc(p.x, y - 78, 12, 0, 7); g.fillStyle = '#fff'; g.fill(); g.stroke();
+  const sx = p.x, sy = y - 58, dx = Math.cos(angle), dy = Math.sin(-angle), at = (d, n = 0) => [sx + dx * d - dy * n, sy + dy * d + dx * n];
+  const nock = at(16 - pull * 22);
+  line([[sx, sy], at(26)], c, 4); line([[sx, sy], nock], c, 4);
+  line([at(14, -26), at(26, -14), at(30), at(26, 14), at(14, 26)], '#8d5524', 4);
+  line([at(14, -26), nock, at(14, 26)], '#455a64', 1.5);
+  if (a) arrow(...at(38 - pull * 22), Math.atan2(dy, dx));
+  text(p.name, p.x, y - 118, 20, c);
+  g.fillStyle = '#0005'; g.fillRect(p.x - 30, y - 110, 60, 8); g.fillStyle = p.hp > 40 ? '#2e9d4a' : '#d32f2f'; g.fillRect(p.x - 30, y - 110, p.hp * .6, 8);
+  if (turn) { text('▼', p.x, y - 142, 22, '#e65100'); g.fillStyle = '#0005'; g.fillRect(p.x - 30, y - 100, 60, 5); g.fillStyle = '#fbc02d'; g.fillRect(p.x - 30, y - 100, p.stamina * .6, 5); }
+}
+function draw(now) {
+  requestAnimationFrame(draw);
+  const sky = g.createLinearGradient(0, 0, 0, H); sky.addColorStop(0, '#8fd0f5'); sky.addColorStop(1, '#fff3d6');
+  g.fillStyle = sky; g.fillRect(0, 0, W, H);
+  if (!S || !S.started) return;
+  g.save(); g.translate(ox, oy); g.scale(sc, sc);
+  g.beginPath(); g.moveTo(-800, 1400); g.lineTo(-800, S.ground[0]);
+  S.ground.forEach((y, i) => g.lineTo(i * 20, y));
+  g.lineTo(2400, S.ground[80]); g.lineTo(2400, 1400); g.fillStyle = '#8d6e48'; g.fill();
+  line(S.ground.map((y, i) => [i * 20, y]), '#558b2f', 10);
+  S.players.forEach((p, i) => archer(p, i === S.turn && S.winner === null && S.phase === 'aim'));
+  // đường gợi ý ngắn và mờ dần
+  const a = drag && myTurn() && aim();
+  if (a) {
+    const p = S.players[S.turn], v = 250 + a.power * 1000;
+    let x = p.x, y = groundAt(p.x) - 58, vx = Math.cos(a.angle) * v, vy = -Math.sin(a.angle) * v;
+    for (let i = 1; i <= 30; i++) { vx += S.wind / 120; vy += 600 / 120; x += vx / 120; y += vy / 120;
+      if (i % 4 === 0) { g.globalAlpha = 1 - i / 34; g.beginPath(); g.arc(x, y, 4, 0, 7); g.fillStyle = '#14233b'; g.fill(); } }
+    g.globalAlpha = 1;
+  }
+  if (fly) {
+    const k = Math.max(0, (now - fly.at) / (1000 / 30)), i = Math.min(Math.floor(k), fly.path.length - 1);
+    const [x, y] = fly.path[i], [px, py] = fly.path[Math.max(0, i - 1)];
+    arrow(x, y, Math.atan2(y - py, x - px));
+    if (i === fly.path.length - 1 && fly.dmg) text(`${{ head: 'TRÚNG ĐẦU', body: 'Trúng thân', legs: 'Trúng chân' }[fly.part]} -${fly.dmg}`, x, y - 40 - Math.min(40, (k - i)), 34, '#c62828');
+  }
+  g.restore();
+  const w = S.wind, strength = Math.round(Math.abs(w) / 10);
+  text(`Gió ${strength === 0 ? 'lặng' : `${w < 0 ? '⬅' : ''} ${strength} ${w > 0 ? '➡' : ''}`}`, W / 2, 28, 18);
+  if (S.winner === null) text(myTurn() ? 'Lượt của bạn: chạm, kéo ra sau rồi thả' : `Lượt của ${S.players[S.turn].name}`, W / 2, 50, 14);
+  if (a) text(`Lực ${Math.round(a.power * 100)}% · Góc ${Math.round(a.angle * 180 / Math.PI)}°`, W / 2, 72, 14, '#e65100');
+}
+requestAnimationFrame(draw);
+const es = new EventSource('events?token=' + token);
+es.onmessage = (e) => {
+  S = JSON.parse(e.data);
+  if (S.gid !== gid) { gid = S.gid; seen = 0; fly = null; drag = null; }
+  if (S.shot && S.shot.n !== seen) { seen = S.shot.n; fly = { ...S.shot, at: performance.now() }; }
+  if (S.phase === 'aim' && S.players[S.turn]?.id === S.me) fly = null;
+  ui();
+};
+es.onerror = () => { if (es.readyState === EventSource.CLOSED) location.href = '/'; };
+</script></body></html>
