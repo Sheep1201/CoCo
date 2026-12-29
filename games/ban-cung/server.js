@@ -54,7 +54,7 @@ function nextTurn() {
 }
 function shoot(p, angle, power) {
   const r = fly(p, angle, power), ms = r.path.length * 1000 / 30;
-  S.phase = 'fly';
+  S.phase = 'fly'; p.last = { angle, power, end: r.path[r.path.length - 1] };
   S.shot = { n: ++S.shots, by: p.id, path: r.path, hit: r.hit, part: r.part || null, dmg: r.part ? DMG[r.part] : 0 };
   kit.setTimeout(guard(() => {
     const q = S.players.find((x) => x.id === r.hit);
@@ -120,7 +120,7 @@ function action(token, m) {
       const keys = Object.keys(MAPS), shape = MAPS[S.map] || MAPS[keys[crypto.randomInt(keys.length)]], phase = rnd() * 6;
       S.ground = Array.from({ length: W / STEP + 1 }, (_, i) => Math.round(shape(i * STEP, phase)));
       const n = S.players.length;
-      S.players.forEach((p, i) => { p.x = Math.round((160 + (i * (W - 320)) / (n - 1)) / 20) * 20; p.hp = 100; });
+      S.players.forEach((p, i) => { p.x = Math.round((160 + (i * (W - 320)) / (n - 1)) / 20) * 20; p.hp = 100; delete p.last; });
       S.started = true; S.turn = crypto.randomInt(n); startTurn();
     }
     return;
