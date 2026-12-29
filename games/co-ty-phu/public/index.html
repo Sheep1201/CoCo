@@ -691,7 +691,7 @@ function drawScreens() {
     : S.host && !S.host.playing ? `<p>👑 Chủ phòng: ${esc(S.host.name)} (không chơi)</p>` : '';
   $('lookBox').hidden = !me;
   $('links').innerHTML = (/^(localhost|127\.|10\.|192\.168\.|172\.)/.test(location.hostname) && S.urls.length ? S.urls : [location.href]).map((u) => `<div class="link"><b>${u}</b><button data-copy="${u}" class="alt">Chép</button></div>`).join('');
-  $('seats').innerHTML = S.players.map((p) => `<div class="pl" style="margin-top:4px">${av(p)}<span class="who">${esc(p.name)}${p.id === S.host?.id ? ' 👑' : ''}<small>${money(p.money)}</small></span>${p.id === S.me ? 'Bạn' : `${p.online ? '✔' : '⚠️'} ${isHost ? `<button data-a="kick" data-id="${p.id}" class="kick">✕ Mời ra</button>` : ''}`}</div>`).join('');
+  $('seats').innerHTML = S.players.map((p) => `<div class="pl" style="margin-top:4px">${av(p)}<span class="who">${esc(p.name)}${p.id === S.host?.id ? ' 👑' : ''}<small>${money(p.money)}</small></span>${p.id === S.me ? 'Bạn' : `${p.bot ? '🤖' : p.online ? '✔' : '⚠️'} ${isHost ? `<button data-a="kick" data-id="${p.id}" class="kick">✕ Mời ra</button>` : ''}`}</div>`).join('');
   $('icons').innerHTML = !me ? '' : S.icons.map((c) => `<button class="${me.icon === c ? 'on' : ''}" data-look="icon" data-v="${c}">${c}</button>`).join('');
   $('colors').innerHTML = !me ? '' : S.colors.map((c) => `<button class="${me.color === c ? 'on' : ''}" data-look="color" data-v="${c}" style="background:${c}" ${S.players.some((p) => p !== me && p.color === c) ? 'disabled' : ''}></button>`).join('');
   $('setNote').textContent = isHost ? '' : '(chủ phòng chỉnh)';
@@ -700,7 +700,7 @@ function drawScreens() {
     if (document.activeElement === i && i.type === 'number') return;
     if (i.type === 'checkbox') i.checked = S.settings[i.dataset.set]; else i.value = S.settings[i.dataset.set];
   });
-  $('startBox').innerHTML = isHost ? `<button class="wide green" data-a="start" ${S.players.length < 2 ? 'disabled' : ''}>${S.players.length < 2 ? 'Chờ thêm người...' : 'Bắt đầu ▶'}</button>` : '<p>⏳ Chờ chủ phòng bắt đầu...</p>';
+  $('startBox').innerHTML = isHost ? `<button class="wide alt" data-a="addbot" ${S.players.length >= 6 ? 'disabled' : ''}>🤖 Thêm máy chơi cùng</button><button class="wide green" data-a="start" ${S.players.length < 2 ? 'disabled' : ''}>${S.players.length < 2 ? 'Chờ thêm người...' : 'Bắt đầu ▶'}</button>` : '<p>⏳ Chờ chủ phòng bắt đầu...</p>';
 }
 
 // ---------- Hiệu ứng ----------
