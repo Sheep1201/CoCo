@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Game mẫu</title>
+<body style="font:18px system-ui;text-align:center">
+<h2>Game mẫu</h2>
+<input id="name" placeholder="Tên"> <button id="join">Vào</button> <button id="roll">🎲 Đổ</button>
+<div id="list"></div>
+<script>
+// Luôn dùng đường dẫn tương đối: 'events', 'action' (không có dấu / ở đầu)
+let token = sessionStorage.getItem('mau');
+if (!token) { token = Math.random().toString(36).slice(2) + Date.now().toString(36); sessionStorage.setItem('mau', token); }
+const send = (type, data = {}) => fetch('action', { method: 'POST', body: JSON.stringify({ token, type, ...data }) })
+  .then(async (r) => { if (!r.ok) alert((await r.json()).error); });
+const el = (id) => document.getElementById(id);
+el('join').onclick = () => send('join', { name: el('name').value });
+el('roll').onclick = () => send('roll');
+new EventSource('events?token=' + token).onmessage = (e) => {
+  const S = JSON.parse(e.data);
+  el('list').textContent = '';
+  S.players.forEach((p, i) => {
+    const d = document.createElement('p');
+    d.textContent = `${i === S.turn ? '👉 ' : ''}${p.name}: ${p.score}`;
+    el('list').append(d);
+  });
+  if (S.winner) el('list').append(`🏆 ${S.winner} thắng!`);
+};
+</script>
+</body></html>

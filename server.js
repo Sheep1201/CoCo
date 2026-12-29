@@ -1,39 +1,59 @@
-// Máy chủ online: một trang chủ, nhiều phòng chơi. Mỗi phòng chạy một bản game riêng.
+// Nền tảng chung: trang chủ, phòng chơi, kết nối. Chạy được trên máy nhà (LAN) và trên Render.
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
 const crypto = require('crypto');
+const os = require('os');
 
 const PORT = Number(process.env.PORT) || 3000;
 const MAX_ROOMS = 100;
 const IDLE_MS = Number(process.env.IDLE_MS) || 30 * 60e3; // phòng không còn ai sau 30 phút thì đóng
-const file = (f) => fs.readFileSync(path.join(__dirname, f));
 
-const GAMES = {
-  ngua: { title: '🐎 Cờ cá ngựa 3D', note: '2–8 người', server: 'ngua.server.js', page: 'ngua.html' },
-  typhu: { title: '🎩 Cờ tỷ phú Việt Nam', note: 'Mua đất, xây nhà, đấu giá', server: 'typhu.server.js', page: 'typhu.html' },
+// Mỗi thư mục trong games/ là một loại cờ (thư mục bắt đầu bằng _ bị ẩn). Xem THEM-GAME-MOI.md
+const GAMES_DIR = path.join(__dirname, 'games');
+const GAMES = Object.fromEntries(fs.readdirSync(GAMES_DIR, { withFileTypes: true })
+  .filter((d) => d.isDirectory() && (!d.name.startsWith('_') || process.env.SHOW_ALL))
+  .map((d) => {
+    try {
+      const dir = path.join(GAMES_DIR, d.name), pub = path.join(dir, 'public');
+      const info = JSON.parse(fs.readFileSync(path.join(dir, 'game.json'), 'utf8'));
+      return [d.name, { ...info, pub, files: new Set(fs.readdirSync(pub)), create: require(path.join(dir, 'server.js')) }];
+    } catch (e) { console.error(`Bỏ qua game "${d.name}": ${e.message}`); return null; }
+  }).filter(Boolean)
+  .sort(([, a], [, b]) => (a.order ?? 99) - (b.order ?? 99)));
+
+// Địa chỉ trong mạng LAN để gửi cho bạn bè (một số máy Android không cho đọc)
+const lanUrls = () => {
+  if (process.env.RENDER) return [];
+  try {
+    return Object.values(os.networkInterfaces()).flat()
+      .filter((n) => n && n.family === 'IPv4' && !n.internal && !n.address.startsWith('169.254'))
+      .map((n) => `http://${n.address}:${PORT}`);
+  } catch { return []; }
 };
-for (const g of Object.values(GAMES)) {
-  g.run = new Function('require', 'process', '__dirname', 'setTimeout', 'clearTimeout', 'setInterval', file(g.server).toString());
-}
 
 const rooms = new Map();
 function createRoom(gameId) {
-  const timers = new Set();
-  let handler;
-  const safe = (fn) => () => { try { fn(); } catch (e) { console.error(e); } };
-  const later = (fn, ms) => { const t = setTimeout(() => { timers.delete(t); safe(fn)(); }, ms); timers.add(t); return t; };
-  const every = (fn, ms) => { const t = setInterval(safe(fn), ms); timers.add(t); return t; };
-  const cancel = (t) => { clearTimeout(t); timers.delete(t); };
-  const fakeHttp = { createServer: (h) => { handler = h; return { on() {}, listen() {} }; } };
-  const req = (name) => (name === 'http' ? fakeHttp : name === 'os' ? { networkInterfaces: () => ({}) } : require(name));
-  GAMES[gameId].run(req, { env: {}, exit() {} }, __dirname, later, cancel, every);
-
   const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   let code;
   do code = Array.from({ length: 4 }, () => abc[crypto.randomInt(abc.length)]).join(''); while (rooms.has(code));
-  const room = { code, gameId, handler, timers, clients: 0, seen: Date.now() };
+  const room = { code, gameId, clients: new Set(), timers: new Set(), seen: Date.now() };
+  room.broadcast = () => {
+    try { room.clients.forEach((c) => c.res.write(`data: ${JSON.stringify(room.game.view(c.token))}\n\n`)); } catch (e) { console.error(e); }
+  };
+  // Công cụ nền tảng đưa cho game
+  room.game = GAMES[gameId].create({
+    broadcast: room.broadcast,
+    isOnline: (token) => [...room.clients].some((c) => c.token === token),
+    urls: () => lanUrls().map((u) => `${u}/r/${code}/`),
+    setTimeout(fn, ms) {
+      const t = setTimeout(() => { room.timers.delete(t); try { fn(); } catch (e) { console.error(e); } }, ms);
+      room.timers.add(t);
+      return t;
+    },
+    clearTimeout(t) { clearTimeout(t); room.timers.delete(t); },
+  });
   rooms.set(code, room);
   return room;
 }
@@ -42,14 +62,16 @@ function closeRoom(room) {
   rooms.delete(room.code);
 }
 setInterval(() => {
-  for (const r of rooms.values()) if (!r.clients && Date.now() - r.seen > IDLE_MS) closeRoom(r);
+  for (const r of rooms.values()) if (!r.clients.size && Date.now() - r.seen > IDLE_MS) closeRoom(r);
 }, Math.min(60e3, IDLE_MS));
+setInterval(() => rooms.forEach((r) => r.clients.forEach((c) => c.res.write(': ping\n\n'))), 20000);
 
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.txt': 'text/plain; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.mp3': 'audio/mpeg' };
 const cache = new Map();
-function sendFile(req, res, name, type) {
-  if (!cache.has(name)) { const raw = file(name); cache.set(name, { raw, gz: zlib.gzipSync(raw) }); }
-  const { raw, gz } = cache.get(name), zip = /\bgzip\b/.test(req.headers['accept-encoding'] || '');
-  res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-cache', ...(zip && { 'Content-Encoding': 'gzip' }) });
+function sendFile(req, res, full) {
+  if (!cache.has(full)) { const raw = fs.readFileSync(full); cache.set(full, { raw, gz: zlib.gzipSync(raw) }); }
+  const { raw, gz } = cache.get(full), zip = /\bgzip\b/.test(req.headers['accept-encoding'] || '');
+  res.writeHead(200, { 'Content-Type': TYPES[path.extname(full)] || 'application/octet-stream', 'Cache-Control': 'no-cache', ...(zip && { 'Content-Encoding': 'gzip' }) });
   res.end(zip ? gz : raw);
 }
 const page = (res, status, body) => {
@@ -81,7 +103,7 @@ http.createServer((req, res) => {
       const game = new URLSearchParams(body).get('game');
       if (!Object.hasOwn(GAMES, game)) return home(res, 'Không có trò này', 400);
       if (rooms.size >= MAX_ROOMS) {
-        const empty = [...rooms.values()].filter((r) => !r.clients).sort((a, b) => a.seen - b.seen)[0];
+        const empty = [...rooms.values()].filter((r) => !r.clients.size).sort((a, b) => a.seen - b.seen)[0];
         if (!empty) return home(res, 'Máy chủ đang đầy, thử lại sau', 503);
         closeRoom(empty);
       }
@@ -93,15 +115,41 @@ http.createServer((req, res) => {
   if (!room) return home(res, url.pathname.startsWith('/r/') ? 'Phòng này không còn nữa. Hãy tạo phòng mới.' : '', 404);
   if (!m[2]) return go(res, `/r/${room.code}/`);
   room.seen = Date.now();
-  const sub = m[2];
-  if (req.method === 'GET' && sub === '/') return sendFile(req, res, GAMES[room.gameId].page, 'text/html; charset=utf-8');
-  if (room.gameId === 'ngua' && ['/scene.js', '/three.module.min.js', '/three.core.min.js'].includes(sub)) return sendFile(req, res, sub.slice(1), 'text/javascript; charset=utf-8');
-  if (sub === '/ping') { res.writeHead(204); return res.end(); }
-  if (sub === '/events') {
-    room.clients++;
-    req.on('close', () => { room.clients--; room.seen = Date.now(); });
-    res.setHeader('X-Accel-Buffering', 'no');
+  const sub = m[2], g = GAMES[room.gameId], name = sub === '/' ? 'index.html' : sub.slice(1);
+  if (req.method === 'GET' && sub === '/events') {
+    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
+    const c = { res, token: url.searchParams.get('token') };
+    room.clients.add(c);
+    req.on('close', () => { room.clients.delete(c); room.seen = Date.now(); room.broadcast(); });
+    return room.broadcast();
   }
-  req.url = sub + url.search;
-  room.handler(req, res);
-}).listen(PORT, '0.0.0.0', () => console.log(`Đang chạy tại http://localhost:${PORT}`));
+  const send = (code, body) => { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(body); };
+  if (req.method === 'POST' && sub === '/action') {
+    let body = '';
+    req.on('data', (d) => { body += d; if (body.length > 1e4) req.destroy(); });
+    return req.on('end', () => {
+      try {
+        const msg = JSON.parse(body);
+        if (typeof msg.token !== 'string' || msg.token.length < 8 || msg.token.startsWith('bot-') || msg.token.startsWith('kicked-')) throw 'Phiên không hợp lệ';
+        room.game.action(msg.token, msg);
+        room.broadcast();
+        send(200, '{}');
+      } catch (e) {
+        if (typeof e !== 'string') console.error(e);
+        send(400, JSON.stringify({ error: typeof e === 'string' ? e : 'Lỗi' }));
+      }
+    });
+  }
+  if (sub === '/ping') { res.writeHead(204); return res.end(); }
+  if (req.method === 'GET' && g.files.has(name)) return sendFile(req, res, path.join(g.pub, name)); // chỉ file có trong public/
+  if (req.method === 'GET' && g && room.game.data && Object.hasOwn(room.game.data, name)) return send(200, JSON.stringify(room.game.data[name]()));
+  res.writeHead(404); res.end('Not found');
+}).on('error', (e) => {
+  console.error(e.code === 'EADDRINUSE' ? `Cổng ${PORT} đang bận. Đóng cửa sổ game cũ hoặc đổi cổng (PORT).` : e.message);
+  process.exit(1);
+}).listen(PORT, '0.0.0.0', () => {
+  console.log('\n=== CHƠI CỜ CÙNG NHAU đang chạy ===');
+  console.log(`Máy này:     http://localhost:${PORT}`);
+  lanUrls().forEach((u) => console.log(`Gửi bạn bè:  ${u}`));
+  console.log('Giữ cửa sổ này mở trong lúc chơi. Ctrl+C để tắt.\n');
+});

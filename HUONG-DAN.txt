@@ -1,32 +1,81 @@
-ĐƯA GAME LÊN MÁY CHỦ MIỄN PHÍ (GitHub + Render) - làm một lần, khoảng 10 phút
-Làm được bằng trình duyệt trên điện thoại hoặc máy tính.
+CHƠI CỜ CÙNG NHAU
 
-A. Đưa file lên GitHub
- 1. Giải nén co-co-online.zip.
- 2. Vào https://github.com , đăng ký / đăng nhập.
- 3. Bấm dấu + > New repository. Đặt tên, ví dụ: choi-co. Bấm Create repository.
- 4. Bấm dòng "uploading an existing file".
- 5. Chọn TẤT CẢ file bên trong thư mục co-co-online (không chọn cả thư mục), rồi bấm Commit changes.
+CHẠY Ở NHÀ (cùng Wi-Fi): cài Node.js (https://nodejs.org), Windows bấm đúp start.bat,
+Mac/Linux gõ: node server.js. Gửi link http://192.168.x.x:3000 cho bạn bè, rồi Tạo phòng.
 
-B. Chạy trên Render
- 1. Vào https://render.com , bấm đăng ký bằng GitHub.
- 2. New + > Web Service > chọn repository choi-co (nếu chưa thấy: cấp quyền cho Render).
- 3. Điền:
-      Language:       Node
-      Build Command:  npm install
-      Start Command:  npm start
-      Instance Type:  Free
- 4. Bấm Deploy, đợi đến khi hiện "Live".
- 5. Link dạng https://ten-cua-ban.onrender.com là trang game.
+ĐƯA LÊN MẠNG
+1. https://github.com/Sheep1201/CoCo > Add file > Upload files.
+2. Mở thư mục coco, Ctrl+A, kéo TẤT CẢ (cả thư mục games) vào trang > Commit changes.
+3. https://render.com > New + > Web Service > chọn CoCo.
+   Language: Node | Build: npm install | Start: npm start | Instance: Free > Deploy.
+4. Đã tạo Web Service rồi thì chỉ cần bước 1-2, Render tự cập nhật.
 
-C. Cách chơi
- - Mở link > Tạo phòng > gửi link phòng (hoặc mã 4 ký tự) cho bạn bè.
- - Người vào phòng đầu tiên là chủ phòng.
- - Lỡ thoát: mở lại link phòng và nhập ĐÚNG tên cũ để vào lại.
+Gói miễn phí: không ai vào ~15 phút thì ngủ (mở lại chờ ~1 phút); khởi động lại thì mất ván đang chơi.
+Thêm loại cờ mới: xem THEM-GAME-MOI.md
 
-LƯU Ý CỦA GÓI MIỄN PHÍ
- - Không ai truy cập khoảng 15 phút thì máy chủ ngủ; lần mở sau chờ khoảng 1 phút.
- - Máy chủ khởi động lại thì các phòng đang chơi bị mất.
- - Ai biết mã phòng đều vào được, chỉ gửi cho bạn bè.
+==================== CỜ CÁ NGỰA ====================
+LUẬT
+- 1 xúc xắc: đổ 1 hoặc 6 được xuất quân và đổ tiếp. Nhiều xúc xắc: có đôi, hoặc có cả 1 và 6.
+  Đổ tiếp tối đa 3 lượt liền.
+- Ngựa đi theo tổng điểm. Phải dừng đúng ô cửa chuồng (⌂), dư điểm thì không đi được
+  (chơi nhiều xúc xắc: tổng đi quá cửa thì được đi theo một viên).
+- Đến đúng ô có ngựa đối phương thì đá nó về chuồng. Bật "Cản ngựa" thì không nhảy qua được.
+- Từ ô cửa chuồng, đổ số nào (một viên bất kỳ) thì lên bậc đó. Muốn leo tiếp phải đổ đúng bậc kế.
+- Ai đưa ngựa chiếm hết các bậc cao nhất trước (4 ngựa: bậc 6,5,4,3) là thắng.
 
-CẬP NHẬT GAME SAU NÀY: vào repository > Add file > Upload files, tải đè file mới, Commit. Render tự chạy lại.
+BẢN 3D - TÍNH NĂNG MỚI
+- Mỗi màu là kỵ binh một nước: Đỏ-Việt Nam, Xanh dương-Pháp, Vàng-Ai Cập, Xanh lá-Mỹ,
+  Tím-Nhật, Cam-Ấn Độ, Hồng-Hàn Quốc, Ngọc-Mông Cổ.
+- Đầu ván mỗi người đổ xúc xắc giành lượt: điểm cao đi trước, bằng điểm đổ lại.
+- Chủ phòng có thể không chơi: đánh dấu ô lúc vào phòng, hoặc bật/tắt trong phòng chờ.
+- 16 kiểu đá ngựa (chém, bắn, đá hậu, mưa tên, đại bác, thương, sét, lựu đạn, giẫm, lốc kiếm, hỏa cầu, thiên thạch, đĩa bay, đóng băng, rồng thần, búa thần).
+  Xem thử: trong ván bấm ⚙️ > "Xem thử hiệu ứng đá ngựa" (mỗi lần bấm một kiểu).
+- Kéo để xoay bàn, lăn chuột / chụm 2 ngón để phóng to, bấm đúp để về góc nhìn cũ.
+- Đổi bản đồ (Giáng Sinh, Ban ngày, Mùa xuân, Ban đêm) trong ⚙️.
+- Quân đi ngược chiều kim đồng hồ.
+- Luật bay (bật/tắt trong phòng chờ hoặc ⚙️): đổ được 1 và không có ngựa cản thì được bay tới
+  cửa chuồng ⌂ gần nhất phía trước (của đối thủ hoặc chuồng trống). Bay không được đá.
+- Cho bỏ lượt (bật/tắt): đổ xong có thể không đi, chuyển luôn sang người sau.
+  Khi bật, game không tự đi hộ lúc chỉ có 1 nước.
+- Ô thẻ bài (bật/tắt): vài ô ngẫu nhiên có lá bài. Dừng đúng ô đó được chọn: đi thêm, lùi,
+  mỗi lần rút 3 thẻ để chọn 1 (hoặc bỏ qua).
+  Thẻ: đi thêm, lùi, phi nước đại, đổi chỗ ngẫu nhiên, cướp vị trí dẫn đầu, lốc xoáy xáo trộn cả bàn,
+  tung hứng hai đối thủ, cổng không gian, phi tới cửa chuồng, bắn tỉa, bom, đẩy lùi, đóng băng,
+  tiếp viện, đổ thêm, khiên, thành trì, hộp may rủi.
+
+==================== CỜ TỶ PHÚ ====================
+CỜ TỶ PHÚ VIỆT NAM - CHƠI QUA MẠNG LAN (2-6 người)
+
+1. Cài Node.js (bản LTS) tại https://nodejs.org trên MỘT máy làm chủ.
+2. Giải nén thư mục này.
+3. Windows: bấm đúp start.bat.  Mac/Linux: mở Terminal trong thư mục, gõ: node server.js
+4. Nếu Windows Firewall hỏi, cho phép Node.js ở "Private networks".
+5. Cửa sổ đen hiện link dạng http://192.168.x.x:3000 -> gửi cho máy/điện thoại cùng Wi-Fi.
+6. Mỗi người nhập tên; người vào đầu tiên là chủ phòng, bấm "Bắt đầu".
+
+Không vào được từ máy khác?
+- Hai máy phải cùng mạng; Wi-Fi khách / quán cà phê thường chặn các máy nhìn thấy nhau.
+- Đặt mạng Windows là "Private", hoặc cho phép cổng 3000 trong tường lửa.
+- Nếu hiện nhiều link, thử lần lượt (thường là link 192.168.x.x).
+
+LUẬT: đổ đôi được đi tiếp (3 lần thì vào tù). Mua đất xong, lần sau đi vào lại ô đó
+thì được xây 1 nhà (không cần đủ nhóm màu), lần thứ 5 là khách sạn. Thiếu tiền thì
+bán nhà / thế chấp (bấm vào ô đất); chuộc đất trả thêm 10%. Đấu giá mặc định tắt
+(bật ở phòng chờ nếu thích). Người cuối cùng chưa phá sản thắng.
+Vào Bãi đỗ xe: chọn 1 ô đất của mình tăng tiền thuê 25% (tối đa 2 lần = 50%).
+Đấu giá: bấm 🔨 để đem đất (chưa có nhà) hoặc thẻ ra tù ra bán theo giá bạn đặt.
+Chủ phòng: ở phòng chờ bỏ dấu "Tôi cũng tham gia chơi" nếu chỉ muốn làm chủ.
+Kết thúc ván: chủ phòng bấm ⚙️ -> "Kết thúc ván, xếp hạng". Tổng tài sản = tiền mặt
++ giá đất (đất thế chấp tính nửa giá) + tiền đã xây nhà - nợ. Người phá sản xếp cuối.
+Bắt đầu ván: mọi người đổ xúc xắc giành lượt, cao điểm đi trước, bằng điểm đổ lại.
+Thắng ngay khi có: 4 ga, hoặc 3 ga + 2 trong 3 ô (điện lực, cấp nước, viễn thông),
+hoặc 2 ga + cả 3 ô đó.
+Còn thiếu 1 ô là thắng thì cả phòng được cảnh báo.
+Phá sản: bán hết đất, nhà, ga, điện nước cho ngân hàng (đủ giá; ô đã thế chấp chỉ
+được nửa còn lại), chủ nợ chỉ nhận tiền mặt. Thẻ ra tù bị thu lại.
+Chủ phòng có thể bấm ✕ để loại người chơi (ở phòng chờ và trong ván, có hỏi lại).
+Lỡ đóng tab: mở lại link và nhập đúng tên cũ. Tắt cửa sổ máy chủ sẽ mất ván.
+
+MỚI: chạm vào xúc xắc đang nhấp nháy để đổ; lượt tự kết thúc (bấm "Chờ đã" để dừng);
+phòng chờ cho chọn quân cờ, màu, tiền và luật; xoay ngang điện thoại để chơi đẹp nhất.
+iPhone: Chia sẻ -> Thêm vào MH chính để chơi toàn màn hình.
