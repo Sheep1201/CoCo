@@ -13,7 +13,8 @@ const IDLE_MS = Number(process.env.IDLE_MS) || 30 * 60e3; // phòng không còn 
 // Mỗi thư mục trong games/ là một loại cờ (thư mục bắt đầu bằng _ bị ẩn). Xem THEM-GAME-MOI.md
 const GAMES_DIR = path.join(__dirname, 'games');
 const GAMES = Object.fromEntries(fs.readdirSync(GAMES_DIR, { withFileTypes: true })
-  .filter((d) => d.isDirectory() && (!d.name.startsWith('_') || process.env.SHOW_ALL))
+    .filter((d) => d.isDirectory() && (!d.name.startsWith('_') || process.env.SHOW_ALL))
+  .filter((d) => d.name !== 'dai-chien') // cmt dòng này để hiện lại game
   .map((d) => {
     try {
       const dir = path.join(GAMES_DIR, d.name), pub = path.join(dir, 'public');
