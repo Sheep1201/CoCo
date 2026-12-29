@@ -3,7 +3,7 @@ const crypto = require('crypto');
 
 module.exports = function createGame(kit) {
 const { setTimeout, clearTimeout, broadcast } = kit;
-const isOnline = (p) => kit.isOnline(p.token);
+const isOnline = (p) => p.token.startsWith('bot-') || kit.isOnline(p.token); // máy luôn online
 const CARD_MS = 3000;
 const DEFAULTS = { startMoney: 1500, salary: 200, jailFine: 50, autoEnd: 2, auction: false };
 const LIMITS = { startMoney: [500, 10000], salary: [0, 1000], jailFine: [0, 500], autoEnd: [0, 10] };
@@ -238,7 +238,7 @@ function drawCard(p, kind, diceSum) {
   setTimeout(() => {
     if (S.gid !== gid || S.pendingCard !== pending) return;
     S.pendingCard = null; S.phase = 'end';
-    applyCard(p, pending); checkWin(); broadcast();
+    applyCard(p, pending); checkWin(); schedule(); broadcast();
   }, CARD_MS + 1000 + diceSum * 150);
 }
 
@@ -487,18 +487,19 @@ const clean = (v, n) => String(v || '').replace(/[\u0000-\u001f]/g, '').trim().s
 
 function act(token, m) {
   const isHost = () => S.host !== null && S.host.token === token;
-  const addPlayer = (name, tk) => {
+  const addPlayer = (name, tk, bot = false) => {
     if (S.players.length >= 6) throw 'Phòng đã đủ 6 người';
     const id = S.players.length ? Math.max(...S.players.map((p) => p.id)) + 1 : 0;
     const color = COLORS.find((c) => !S.players.some((p) => p.color === c));
     const icon = ICONS.find((c) => !S.players.some((p) => p.icon === c));
-    S.players.push({ id, token: tk, name, color, icon, money: S.settings.startMoney, pos: 0, jail: 0, jailCards: 0, bankrupt: false });
+    S.players.push({ id, token: tk, name, color, icon, money: S.settings.startMoney, pos: 0, jail: 0, jailCards: 0, bankrupt: false, bot });
   };
   if (m.type === 'join') {
     const name = clean(m.name, 16);
     if (!name) throw 'Hãy nhập tên';
     const same = S.players.find((p) => p.name.toLowerCase() === name.toLowerCase());
     if (same) {
+      if (same.bot) throw 'Tên này là của máy';
       if (same.kicked) throw 'Bạn đã bị chủ phòng loại khỏi ván này';
       if (isOnline(same)) throw 'Tên này đang được dùng';
       if (S.host && S.host.token === same.token) S.host.token = token;
@@ -522,6 +523,14 @@ function act(token, m) {
     const text = clean(m.text, 200);
     const who = p || { name: `${S.host.name} (chủ phòng)`, color: '#14233b' };
     if (text) { S.chat.push({ name: who.name, color: who.color, text }); if (S.chat.length > 50) S.chat.shift(); }
+    return;
+  }
+  if (m.type === 'addbot') {
+    if (!isHost() || S.started) throw 'Chỉ chủ phòng được thêm máy trước khi bắt đầu';
+    let k = 1;
+    while (S.players.some((x) => x.name === `Máy ${k}`)) k++;
+    addPlayer(`Máy ${k}`, `bot-${crypto.randomInt(1e12)}`, true);
+    log(`🤖 Máy ${k} vào phòng`);
     return;
   }
   if (m.type === 'role') {
@@ -710,6 +719,91 @@ function act(token, m) {
   }
 }
 
+// ---------- Máy chơi ----------
+const RESERVE = 100; // tiền máy cố giữ lại sau khi mua đất
+
+// Đất đáng giá bao nhiêu với máy (ga, điện nước quan trọng vì có thể thắng ngay)
+function worth(p, i) {
+  const t = BOARD[i];
+  if (t.type !== 'street') return t.price * (oneShort(p.id) ? 3 : 1.5);
+  return t.price * (owned(p.id).some((k) => BOARD[k].group === t.group) ? 1.3 : 1);
+}
+
+// Việc tiếp theo của một máy: [máy, hành động] hoặc null nếu đang chờ người
+function botStep() {
+  if (!S.started || S.phase === 'over') return null;
+  const bots = alive().filter((p) => p.bot);
+  if (S.phase === 'order') {
+    const p = bots.find((x) => S.order.pending.includes(x.id));
+    return p ? [p, { type: 'roll' }] : null;
+  }
+  const a = S.auction;
+  if (a) {
+    const p = bots.find((x) => x.id !== a.seller && x.id !== a.leader && !a.passed.includes(x.id));
+    if (!p) return null;
+    const next = a.leader === null ? Math.max(1, a.start) : a.bid + 10;
+    const max = Math.min(a.card ? 40 : worth(p, a.tile), p.money - RESERVE);
+    return [p, next <= max ? { type: 'bid', amount: next } : { type: 'pass' }];
+  }
+  const tr = S.trade;
+  const partner = tr && bots.find((x) => x.id === tr.to);
+  if (partner) {
+    const value = (list, cash, cards) => list.reduce((n, i) => n + (S.props[i]?.mortgaged ? BOARD[i].price / 2 : BOARD[i].price), cash + cards * 50);
+    const keeps = tr.take.some((i) => BOARD[i].type !== 'street'); // không bán ga, điện nước
+    const good = !keeps && value(tr.give, tr.giveMoney, tr.giveCards) >= 1.3 * value(tr.take, tr.takeMoney, tr.takeCards);
+    return [partner, { type: good ? 'tradeyes' : 'tradeno' }];
+  }
+  for (const p of bots) {
+    const debt = S.debts.find((d) => d.from === p.id);
+    if (!debt) continue;
+    if (p.money >= debt.amount) return [p, { type: 'paydebt' }];
+    const lands = owned(p.id).sort((x, y) => BOARD[x].price - BOARD[y].price);
+    const free = lands.find((i) => !S.props[i].level && !S.props[i].mortgaged);
+    if (free !== undefined) return [p, { type: 'mortgage', tile: free }];
+    const built = lands.find((i) => S.props[i].level);
+    if (built !== undefined) return [p, { type: 'sell', tile: built }];
+    return [p, { type: 'bankrupt' }];
+  }
+  const p = cur();
+  if (!p.bot) return null;
+  if (S.phase === 'roll' && !S.debts.length) {
+    if (p.jail && p.jailCards > 0) return [p, { type: 'jailcard' }];
+    if (p.jail && p.money >= S.settings.jailFine + 500) return [p, { type: 'jailpay' }];
+    const back = owned(p.id).find((i) => S.props[i].mortgaged && p.money >= BOARD[i].price * 0.55 + 500);
+    if (back !== undefined) return [p, { type: 'unmortgage', tile: back }];
+    return [p, { type: 'roll' }];
+  }
+  if (S.phase === 'buy') {
+    const t = BOARD[p.pos];
+    const buy = p.money >= t.price + (t.type === 'street' ? RESERVE : 0);
+    return [p, { type: buy ? 'buy' : S.settings.auction ? 'auction' : 'skip' }];
+  }
+  if (S.phase === 'build') return [p, { type: p.money >= BOARD[p.pos].house + 2 * RESERVE ? 'build' : 'skip', tile: p.pos }];
+  if (S.phase === 'boost') {
+    const best = boostable(p.id).sort((x, y) => rentOf(y, 7) - rentOf(x, 7))[0];
+    return [p, best === undefined ? { type: 'skip' } : { type: 'boost', tile: best }];
+  }
+  if (S.phase === 'end' && !S.debts.length) return [p, { type: 'end' }];
+  return null;
+}
+
+let botTimer = null;
+function schedule() {
+  const step = botStep();
+  if (!step || botTimer) return;
+  // chờ máy khách diễn xong xúc xắc, đi quân rồi mới làm tiếp
+  const type = step[1].type;
+  const delay = type === 'end' || type === 'buy' || type === 'skip' || type === 'build' ? 2500 : 1500;
+  botTimer = setTimeout(() => {
+    botTimer = null;
+    const next = botStep(); // tính lại vì người chơi có thể vừa thay đổi ván
+    if (!next) return;
+    try { act(next[0].token, next[1]); checkWin(); } catch (e) { console.error('Máy:', e); }
+    schedule();
+    broadcast();
+  }, delay);
+}
+
 function view(token) {
   const me = S.players.find((p) => p.token === token);
   return {
@@ -725,7 +819,7 @@ function view(token) {
 }
 return {
   view,
-  action(token, m) { act(token, m); checkWin(); },
+  action(token, m) { act(token, m); checkWin(); schedule(); },
   data: { board: () => BOARD }, // các dữ liệu trang web tải thêm
 };
 };
