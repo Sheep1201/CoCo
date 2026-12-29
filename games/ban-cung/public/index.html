@@ -11,6 +11,7 @@ button:disabled{opacity:.4}button[data-t=start],button[data-t=reset],#join butto
 input{border:2px solid #c9b98d;box-shadow:none}
 #moves{position:fixed;left:max(10px,env(safe-area-inset-left));bottom:10px;display:flex;gap:12px}
 #moves button{width:62px;height:56px;border-radius:50%;font-size:22px;background:#ffffffd9}
+#zoom{position:fixed;right:max(10px,env(safe-area-inset-right));top:8px;padding:6px 10px}
 #skip{position:fixed;right:max(10px,env(safe-area-inset-right));bottom:10px}
 #menu{position:fixed;inset:0;display:flex;background:#06101e88;backdrop-filter:blur(4px);overflow:auto;padding:8px}
 #box{margin:auto;width:min(480px,100%);background:linear-gradient(#fffdf6,#ffefc9);border:3px solid #ffb300;border-radius:22px;padding:14px;text-align:center;box-shadow:0 20px 60px #0008;animation:pop .45s cubic-bezier(.2,1.5,.5,1)}
@@ -18,11 +19,14 @@ input{border:2px solid #c9b98d;box-shadow:none}
 #box div{margin:8px 0}h2,h3{margin:4px 0;color:#c62828}
 #msg{position:fixed;left:50%;top:70px;transform:translateX(-50%);background:#b00020;color:#fff;padding:6px 12px;border-radius:10px;z-index:9}
 @media(orientation:portrait){body::after{content:'🔄 Xoay ngang điện thoại để chơi';position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#fffaf0;z-index:8}}
+body{background:linear-gradient(#1d4e96,#7fc4f0 50%,#ffdcae)}
 </style></head><body>
-<canvas id="c"></canvas>
-<div id="moves" hidden><button data-t="move" data-d="-1">◀</button><button data-t="move" data-d="1">▶</button></div>
+<canvas id="gl"></canvas><canvas id="c"></canvas>
+<div id="moves" hidden><button data-m="-1">◀</button><button data-m="1">▶</button><button data-t="jump" data-d="-1">↖️</button><button data-t="jump" data-d="1">↗️</button></div>
+<button id="zoom" hidden>🗺️ Toàn map</button>
 <button id="skip" data-t="skip" hidden>Bỏ lượt ⏭</button>
 <div id="menu" hidden><div id="box"></div></div><div id="msg" hidden></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 const $ = (i) => document.getElementById(i), cv = $('c'), g = cv.getContext('2d');
 let token = sessionStorage.getItem('tk');
@@ -41,7 +45,7 @@ function resize() {
 }
 addEventListener('resize', resize); resize();
 const myTurn = () => S && S.started && S.winner === null && S.phase === 'aim' && S.players[S.turn].id === S.me;
-const groundAt = (x) => { const i = Math.max(0, Math.min(79, Math.floor(x / 20))), f = Math.max(0, Math.min(1, x / 20 - i)); return S.ground[i] * (1 - f) + S.ground[i + 1] * f; };
+const groundAt = (x) => { const i = Math.max(0, Math.min(S.ground.length - 2, Math.floor(x / 20))), f = Math.max(0, Math.min(1, x / 20 - i)); return S.ground[i] * (1 - f) + S.ground[i + 1] * f; };
 
 // Kéo ở đâu cũng được: kéo ra sau để căng, lên xuống để chỉnh góc
 const aim = () => { const dx = drag.x0 - drag.x, dy = drag.y0 - drag.y, len = Math.hypot(dx, dy); return len < 20 ? null : { angle: Math.atan2(-dy, dx), power: Math.min(1, len / Math.min(220, H * .55)) }; };
@@ -54,6 +58,7 @@ function ui() {
   const host = S.isHost, joined = S.me !== null || host;
   $('moves').hidden = !myTurn();
   $('skip').hidden = !(host && S.started && S.winner === null && S.phase === 'aim' && !S.players[S.turn].bot && !myTurn());
+  $('zoom').hidden = !S.started;
   $('menu').hidden = S.started && S.winner === null && joined;
   if ($('menu').hidden) return;
   const b = (label, t, v = '', off = false) => `<button data-t="${t}" data-v="${v}" ${off ? 'disabled' : ''}>${label}</button>`;
@@ -61,10 +66,16 @@ function ui() {
   if (!joined) h = '<h3>🏹 Đấu cung người que</h3><form id="join"><input id="name" maxlength="14" placeholder="Tên của bạn" required> <button>Vào</button></form>';
   else if (S.winner !== null) { const w = S.players.find((p) => p.id === S.winner); h = `<h2>🏆 ${w ? esc(w.name) + ' thắng!' : 'Hòa!'}</h2>${host ? b('Chơi lại', 'reset') : 'Chờ chủ phòng...'}`; }
   else h = `<div>Link mời: <span style="user-select:all">${location.href}</span></div><div>${S.players.map((p) => `<span style="color:${p.color}">● ${esc(p.name)}${p.id === S.me ? ' (bạn)' : ''}</span>`).join(' &nbsp; ')}</div>` + (!host ? 'Chờ chủ phòng bắt đầu...' :
-    `<div>${b('🤖 Thêm máy', 'addbot', '', S.players.length >= 4)} ${b('Bớt máy', 'kickbot')}</div><div>Bản đồ: ${[['random', 'Ngẫu nhiên'], ['hills', 'Đồi'], ['valley', 'Thung lũng'], ['mountain', 'Núi giữa']].map(([v, n]) => b((S.map === v ? '✔ ' : '') + n, 'map', v)).join(' ')}</div>` +
+    `<div>${b('🤖 Thêm máy', 'addbot', '', S.players.length >= 8)} ${b('Bớt máy', 'kickbot')}</div><div>Bản đồ: ${[['random', 'Ngẫu nhiên'], ['hills', 'Đồi'], ['valley', 'Thung lũng'], ['mountain', 'Núi giữa']].map(([v, n]) => b((S.map === v ? '✔ ' : '') + n, 'map', v)).join(' ')}</div>` +
     `<div>Máy: ${['Dễ', 'Vừa', 'Khó'].map((n, i) => b((S.level === i ? '✔ ' : '') + n, 'level', i)).join(' ')}</div><div>${b('Bắt đầu ▶', 'start', '', S.players.length < 2)}</div>`);
   if (h !== html) $('box').innerHTML = html = h;
 }
+let overview = false, hold = null;
+$('zoom').onclick = () => { overview = !overview; $('zoom').textContent = overview ? '🔍 Lại gần' : '🗺️ Toàn map'; };
+// giữ nút ◀ ▶ để đi liên tục
+const stop = () => { clearInterval(hold); hold = null; };
+document.querySelectorAll('[data-m]').forEach((b) => b.onpointerdown = () => { stop(); const step = () => { if (myTurn() && S.players[S.turn].stamina >= 8) send('move', { dir: Number(b.dataset.m) }); else stop(); }; step(); hold = setInterval(step, 170); });
+addEventListener('pointerup', stop); addEventListener('pointercancel', stop);
 addEventListener('click', (e) => {
   const b = e.target.closest('[data-t]'); if (!b) return;
   const t = b.dataset.t;
@@ -76,11 +87,85 @@ const line = (pts, c, w) => { g.strokeStyle = c; g.lineWidth = w; g.lineCap = g.
 const dot = (x, y, r, c) => { g.fillStyle = c; g.beginPath(); g.arc(x, y, Math.max(0, r), 0, 7); g.fill(); };
 const poly = (pts, c) => { g.fillStyle = c; g.beginPath(); pts.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.fill(); };
 function text(t, x, y, size, c = '#fff') { g.font = `900 ${size}px system-ui`; g.textAlign = 'center'; g.lineWidth = size / 4; g.lineJoin = 'round'; g.strokeStyle = '#14233bcc'; g.strokeText(t, x, y); g.fillStyle = c; g.fillText(t, x, y); }
+// ---------- Cảnh 3D: mặt phẳng z=0 trùng khít với lớp chữ 2D phía trên ----------
+const R = new THREE.WebGLRenderer({ canvas: $('gl'), antialias: true, alpha: true });
+R.setPixelRatio(Math.min(2, devicePixelRatio || 1)); R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap;
+const scene = new THREE.Scene(), view3 = new THREE.PerspectiveCamera(30, 2, 10, 12000);
+scene.fog = new THREE.Fog(0x9fd0ee, 2600, 7000);
+scene.add(new THREE.HemisphereLight(0xdff3ff, 0x5d4a32, .75));
+const sun = new THREE.DirectionalLight(0xfff0cf, .85); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); sun.shadow.bias = -.001;
+Object.assign(sun.shadow.camera, { left: -1100, right: 1100, top: 800, bottom: -800, near: 10, far: 3000 }); scene.add(sun, sun.target);
+const mats = {}, mat = (c) => mats[c] ||= new THREE.MeshStandardMaterial({ color: c, roughness: .8, flatShading: true });
+const G3 = { cyl: new THREE.CylinderGeometry(1, 1, 1, 10), ball: new THREE.SphereGeometry(1, 16, 12), cone: new THREE.ConeGeometry(1, 1, 9), rock: new THREE.DodecahedronGeometry(1) };
+function mesh(geo, c, parent, x = 0, y = 0, z = 0, sx = 1, sy = sx, sz = sx, shadow = true) {
+  const m = new THREE.Mesh(G3[geo], mat(c)); m.position.set(x, y, z); m.scale.set(sx, sy, sz); m.castShadow = shadow; parent.add(m); return m;
+}
+const UP = new THREE.Vector3(0, 1, 0), A = new THREE.Vector3(), Bv = new THREE.Vector3();
+function bone(m, a, b, r) { A.set(...a); Bv.set(...b).sub(A); const len = Bv.length() || .01; m.position.copy(A).addScaledVector(Bv, .5); m.scale.set(r, len, r); m.quaternion.setFromUnitVectors(UP, Bv.normalize()); }
+const arrows = []; let used = 0;
 function arrow(x, y, a) {
-  const c = Math.cos(a), s = Math.sin(a), at = (d, n) => [x - c * d - s * n, y - s * d + c * n];
-  line([at(36, 0), [x, y]], '#6d4c41', 3.5);
-  poly([[x + c * 4, y + s * 4], at(10, 6), at(10, -6)], '#37474f');
-  poly([at(28, 0), at(38, 7), at(34, 0), at(38, -7)], '#ff7043');
+  let q = arrows[used];
+  if (!q) { q = new THREE.Group(); mesh('cyl', '#8d6e63', q, -16, 0, 0, 1.8, 38, 1.8).rotation.z = 1.5708; mesh('cone', '#cfd8dc', q, 7, 0, 0, 5, 12, 5).rotation.z = -1.5708;
+    for (const [dy, dz] of [[4, 0], [-4, 0], [0, 4], [0, -4]]) mesh('ball', '#ff5722', q, -32, dy, dz, 6, dy ? 3.5 : 1, dz ? 3.5 : 1);
+    arrows.push(q); scene.add(q); }
+  used++; q.visible = true; q.position.set(x, -y, 4); q.rotation.z = -a;
+}
+const models = new Map();
+function model(p) {
+  let m = models.get(p.id); if (m) return m;
+  const root = new THREE.Group(), part = (c) => mesh('cyl', c, root), joint = (c, r) => mesh('ball', c, root, 0, 0, 0, r);
+  m = { root, legs: [part('#3e4a5c'), part('#3e4a5c'), part('#3e4a5c'), part('#3e4a5c')], feet: [joint('#4e342e', 7), joint('#4e342e', 7)], knees: [joint('#3e4a5c', 5), joint('#3e4a5c', 5)],
+    torso: part(p.color), belt: joint('#6d4c41', 9), chest: joint(p.color, 11), arms: [part('#ffcc99'), part('#ffcc99')], hands: [joint('#ffcc99', 5), joint('#ffcc99', 5)],
+    head: joint('#ffd5ae', 12.5), hat: joint(p.color, 13), eye: joint('#222222', 2.2), band: part(p.color), bow: [0, 1, 2, 3].map(() => part('#8d5524')), cord: [part('#eceff1'), part('#eceff1')], quiver: part('#795548') };
+  scene.add(root); models.set(p.id, m); return m;
+}
+function pose(p, x, y, fall, step, bob, angle, pull) {
+  const m = model(p), dx = Math.cos(angle), dy = Math.sin(angle), f = dx >= 0 ? 1 : -1;
+  m.root.visible = true; m.root.position.set(x, -y, 0); m.root.rotation.z = fall;
+  const sh = [0, 58 - bob, 0], at = (d, n = 0, z = 0) => [dx * d - dy * n, sh[1] + dy * d + dx * n, z], hip = [0, 32, 0];
+  [-1, 1].forEach((k, i) => { const foot = [k * 13 + k * step, 4, k * 6], knee = [k * 7 + k * step / 2 + f * 3, 18, k * 5];
+    bone(m.legs[i * 2], hip, knee, 4.5); bone(m.legs[i * 2 + 1], knee, foot, 3.8); m.knees[i].position.set(...knee); m.feet[i].position.set(foot[0] + f * 3, foot[1], foot[2]); });
+  bone(m.torso, hip, [0, 62 - bob, 0], 8.5); m.belt.position.set(...hip); m.chest.position.set(0, 60 - bob, 0);
+  const grip = at(28, 0, 8), nock = at(16 - pull * 24, 0, 8);
+  [[grip, 0, 9], [nock, 1, -9]].forEach(([h, i, z]) => { bone(m.arms[i], [0, sh[1], z], h, 3.6); m.hands[i].position.set(...h); });
+  const curve = [at(12, -32, 8), at(27, -18, 8), grip, at(27, 18, 8), at(12, 32, 8)];
+  curve.slice(1).forEach((q, i) => bone(m.bow[i], curve[i], q, 2.8)); bone(m.cord[0], curve[0], nock, .7); bone(m.cord[1], nock, curve[4], .7);
+  m.head.position.set(0, 78 - bob, 0); m.hat.position.set(-f * 2, 83 - bob, -1); m.hat.scale.set(13, 9, 13); m.eye.position.set(f * 6, 79 - bob, 10.5);
+  bone(m.band, [-f * 11, 82 - bob, 0], [-f * 27, 76 - bob, 0], 2.5); bone(m.quiver, [-f * 14, 34, -8], [-f * 4, 66, -8], 5);
+}
+let world = null, worldKey = '', clouds = [];
+function build() {
+  const key = S.gid + ':' + S.ground.length + ':' + S.ground[0] + ':' + S.ground[7];
+  if (key === worldKey) return; worldKey = key;
+  if (world) { scene.remove(world); world.traverse((o) => o.userData.own && o.geometry.dispose()); }
+  models.forEach((m) => scene.remove(m.root)); models.clear();
+  world = new THREE.Group(); scene.add(world); clouds = [];
+  const w = S.w, shape = new THREE.Shape(), rand = (i) => { const v = Math.sin(i * 127.1 + S.gid % 997) * 43758.5; return v - Math.floor(v); };
+  shape.moveTo(-900, -1600); shape.lineTo(-900, -S.ground[0]); S.ground.forEach((y, i) => shape.lineTo(i * 20, -y)); shape.lineTo(w + 900, -S.ground[S.ground.length - 1]); shape.lineTo(w + 900, -1600);
+  const land = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: 230, bevelEnabled: false }), [mat('#8a5a36'), mat('#6fae3c')]);
+  land.position.z = -200; land.receiveShadow = true; land.userData.own = true; world.add(land);
+  S.ground.slice(1).forEach((y, i) => bone(mesh('cyl', '#8bc34a', world), [i * 20, -S.ground[i] - 5, 28], [i * 20 + 20, -y - 5, 28], 5));
+  for (let i = 0; i < w / 14; i++) { const x = rand(i) * w, y = -groundAt(x);
+    if (i % 3) mesh('cone', i % 2 ? '#7cb342' : '#9ccc65', world, x, y + 6, 5 + rand(i + 1) * 18, 3, 10 + rand(i + 2) * 9, 3, false);
+    else mesh('rock', i % 2 ? '#a1784f' : '#6d4a30', world, x, y - 30 - rand(i + 3) * 190, 32, 5 + rand(i + 4) * 13, 8, 6, false);
+    if (i % 11 === 0) mesh('ball', i % 2 ? '#fff176' : '#ff8a80', world, x + 6, y + 9, 22, 4); }
+  for (let i = 0; i < w / 190; i++) { const x = i * 190 + rand(i) * 150, y = -groundAt(x), z = -80 - rand(i + 9) * 70, h = .8 + rand(i + 5) * .8;
+    mesh('cyl', '#6d4c41', world, x, y + 25 * h, z, 7 * h, 55 * h, 7 * h);
+    if (i % 2) for (let k = 0; k < 3; k++) mesh('cone', '#2e7d4f', world, x, y + (60 + k * 24) * h, z, (38 - k * 9) * h, 44 * h, (38 - k * 9) * h);
+    else [[0, 78, 34], [-24, 62, 24], [24, 64, 26]].forEach(([a, b, r]) => mesh('rock', '#4c9a48', world, x + a * h, y + b * h, z, r * h)); }
+  for (let i = -2; i < w / 420 + 2; i++) { const h = 420 + rand(i + 40) * 380, x = i * 420 + rand(i + 50) * 200, base = -950;
+    mesh('cone', i % 2 ? '#6d8fb8' : '#57809f', world, x, base + h / 2, -1500 - rand(i) * 500, h * .7, h, h * .5, false);
+    mesh('cone', '#f4f9ff', world, x, base + h * .87, -1500 - rand(i) * 500 + 4, h * .19, h * .27, h * .15, false); }
+  for (let i = 0; i < w / 450 + 3; i++) { const c = new THREE.Group(); c.position.set(i * 450, -90 - rand(i + 70) * 200, -600);
+    [[0, 0, 40], [45, 14, 52], [96, 0, 36]].forEach(([a, b, r]) => mesh('ball', '#ffffff', c, a, b, 0, r, r * .65, r * .6, false)); world.add(c); clouds.push(c); }
+}
+function render3d(sx, sy, dt) {
+  const k = sc * cam.z, lift = 190, dist = H / 2 / k / Math.tan(15 * Math.PI / 180);
+  scene.fog.near = dist + 500; scene.fog.far = dist + 5500; view3.aspect = W / H; view3.position.set(cam.x, -cam.y + lift, dist); view3.setViewOffset(W, H, -sx, lift * k - sy, W, H);
+  sun.position.set(cam.x - 500, -cam.y + 900, 700); sun.target.position.set(cam.x, -cam.y, 0);
+  clouds.forEach((c) => { c.position.x += S.wind * dt / 2500; if (c.position.x > S.w + 500) c.position.x = -500; if (c.position.x < -500) c.position.x = S.w + 500; });
+  for (let i = used; i < arrows.length; i++) arrows[i].visible = false;
+  R.setSize(W, H, false); R.render(scene, view3);
 }
 // hạt, chữ bay, tên cắm lại, rung màn hình
 const bits = [], pops = [], stuck = [], seenPos = new Map(), cam = { x: 800, y: 400, z: 1 };
@@ -96,30 +181,25 @@ function impact() {
     burst(x, y, head ? 50 : 24, ['#ff1744', '#ffea00', '#fff'], head ? 380 : 260);
     pops.push({ x, y: y - 30, s: head ? 54 : 38, c: head ? '#ffea00' : '#ff8a80', t: 1400, m: `${{ head: '💥 TRÚNG ĐẦU', body: 'Trúng thân', legs: 'Trúng chân' }[fly.part]} -${fly.dmg}` });
     shake = head ? 22 : 11; tone(head ? 520 : 220, 60, .3, 'square', .15); navigator.vibrate?.(head ? 150 : 60);
-  } else if (x >= 0 && x <= 1600) { stuck.push({ x, y, a }); if (stuck.length > 12) stuck.shift(); burst(x, y, 16, ['#8d6e48', '#7cb342'], 160, 500); shake = 4; tone(140, 50, .15); }
+  } else if (x >= 0 && x <= S.w) { stuck.push({ x, y, a }); if (stuck.length > 12) stuck.shift(); burst(x, y, 16, ['#8d6e48', '#7cb342'], 160, 500); shake = 4; tone(140, 50, .15); }
 }
-const pathOf = (p, angle, power) => { const v = 250 + power * 1000, out = []; let x = p.x, y = groundAt(p.x) - 58, vx = Math.cos(angle) * v, vy = -Math.sin(angle) * v; for (let i = 1; i <= 36; i++) { vx += S.wind / 120; vy += 5; x += vx / 120; y += vy / 120; if (i % 4 === 0) out.push([x, y]); } return out; };
+const pathOf = (p, angle, power) => { const v = 250 + power * 1150, out = []; let x = p.x, y = groundAt(p.x) - 58, vx = Math.cos(angle) * v, vy = -Math.sin(angle) * v; for (let i = 1; i <= 36; i++) { vx += S.wind / 120; vy += 5; x += vx / 120; y += vy / 120; if (i % 4 === 0) out.push([x, y]); } return out; };
 function guide(pts, c, alpha, r) { pts.forEach(([x, y], i) => { g.globalAlpha = alpha * (1 - i / (pts.length + 1)); dot(x, y, r + 1.5, '#14233b'); dot(x, y, r, c); }); g.globalAlpha = 1; }
 function archer(p, turn, now, dt) {
   let v = seenPos.get(p.id);
   if (!v) seenPos.set(p.id, v = { x: p.x, hp: p.hp, dead: p.hp <= 0 ? 1 : 0 });
-  const walking = Math.abs(p.x - v.x) > 1; v.x += (p.x - v.x) * Math.min(1, dt / 90); v.hp += (p.hp - v.hp) * Math.min(1, dt / 350);
+  if (p.x !== v.to) { if (Math.abs(p.x - (v.to ?? p.x)) > 40) { v.jump = now; v.from = v.x; burst(v.x, groundAt(v.x), 10, ['#d7ccc8'], 120, 400); tone(300, 600, .2); } v.to = p.x; }
+  const air = v.jump ? Math.min(1, (now - v.jump) / 450) : 1;
+  const walking = air === 1 && Math.abs(p.x - v.x) > 1;
+  if (air < 1) v.x = v.from + (p.x - v.from) * air; else v.x += (p.x - v.x) * Math.min(1, dt / 90); v.hp += (p.hp - v.hp) * Math.min(1, dt / 350);
   if (p.hp <= 0) v.dead = Math.min(1, v.dead + dt / 600); else v.dead = 0;
-  const x = v.x, y = groundAt(x), c = p.color, a = turn && drag && aim();
+  const x = v.x, lift = air < 1 ? Math.sin(air * 3.14) * 110 + (groundAt(v.from) - groundAt(x)) * (1 - air) : 0, y = groundAt(x) - lift, c = p.color, a = turn && drag && aim();
   const other = S.players.find((q) => q !== p && q.hp > 0);
   const angle = a ? a.angle : p.last ? p.last.angle : other && other.x < x ? Math.PI : 0, pull = a ? a.power : 0;
-  g.save(); g.translate(x, y); g.scale(1, .3); dot(0, 0, 26, '#0004'); g.restore();
-  if (turn) { g.strokeStyle = '#ffd600'; g.lineWidth = 4; g.beginPath(); g.ellipse(x, y, 32 + Math.sin(now / 200) * 5, 10, 0, 0, 7); g.stroke(); }
-  g.save(); g.translate(x, y); g.rotate(v.dead * (p.id % 2 ? 1 : -1) * 1.5);
-  const step = walking ? Math.sin(now / 60) * 12 : 0, bob = Math.sin(now / 350 + p.id) * 1.5;
-  const hip = [0, -32], neck = [0, -64 + bob];
-  const dx = Math.cos(angle), dy = -Math.sin(angle), at = (d, n = 0) => [dx * d - dy * n, -58 + bob + dy * d + dx * n];
-  const nock = at(16 - pull * 24);
-  const body = (col, w) => { line([[-11 - step, 0], hip, [11 + step, 0]], col, w); line([hip, neck], col, w); line([[0, -58 + bob], at(26)], col, w - 1); line([[0, -58 + bob], nock], col, w - 1); dot(0, -78 + bob, 12 + (w - 5) / 2, col); };
-  body('#fff', 9); body(c, 5); dot(0, -78 + bob, 9, '#ffe0bd'); dot(dx >= 0 ? 4 : -4, -79 + bob, 2, '#222');
-  line([[-11, -82 + bob], [11, -82 + bob]], c, 4); line([[dx >= 0 ? -10 : 10, -82 + bob], [dx >= 0 ? -24 : 24, -78 + Math.sin(now / 120) * 4]], c, 3);
-  if (v.dead < 1) { line([at(12, -28), at(27, -15), at(31), at(27, 15), at(12, 28)], '#8d5524', 5); line([at(12, -28), nock, at(12, 28)], '#eceff1', 1.5); if (a) arrow(...at(40 - pull * 24), Math.atan2(dy, dx)); }
-  g.restore();
+  if (turn) { g.strokeStyle = '#ffd600'; g.lineWidth = 4; g.beginPath(); g.ellipse(x, y, 34 + Math.sin(now / 200) * 5, 10, 0, 0, 7); g.stroke(); }
+  const step = walking ? Math.sin(now / 60) * 12 : air < 1 ? 9 : 0, bob = Math.sin(now / 350 + p.id) * 1.5;
+  pose(p, x, y, v.dead * (p.id % 2 ? -1 : 1) * 1.5, step, bob, angle, pull);
+  if (a) arrow(x + Math.cos(angle) * (40 - pull * 24), y - 58 + bob - Math.sin(angle) * (40 - pull * 24), -angle);
   if (p.hp <= 0) return;
   text(p.name, x, y - 122, 20);
   const bar = (yy, h, f, col) => { g.fillStyle = col; g.fillRect(x - 32, yy, 64 * Math.max(0, f), h); };
@@ -138,30 +218,23 @@ function windFlag(now) {
 function draw(now) {
   requestAnimationFrame(draw);
   const dt = Math.min(50, now - last || 16); last = now;
-  const sky = g.createLinearGradient(0, 0, 0, H); sky.addColorStop(0, '#2b5fa8'); sky.addColorStop(.55, '#86c8f2'); sky.addColorStop(1, '#ffd9a0');
-  g.fillStyle = sky; g.fillRect(0, 0, W, H);
-  dot(W * .82, H * .22, 52, '#fff3b055'); dot(W * .82, H * .22, 32, '#fff3b0');
-  const wind = S?.wind || 20;
-  for (let i = 0; i < 6; i++) { const span = W + 240, x = (((i * 233 + now * wind / 4000) % span) + span) % span - 120, y = 40 + (i * 67) % (H * .35);
-    dot(x, y, 22, '#ffffffb0'); dot(x + 25, y - 9, 28, '#ffffffb0'); dot(x + 54, y, 20, '#ffffffb0'); }
-  [['#7d9cc4', .62, 90], ['#5f8f78', .74, 60]].forEach(([c, h, amp], k) => { const pts = [[0, H]]; for (let x = 0; x <= W + 40; x += 40) pts.push([x, H * h + Math.sin((x + cam.x * (k + 1) * .08) / (130 - k * 40) + k * 2) * amp * .5]); pts.push([W, H]); poly(pts, c); });
+  g.clearRect(0, 0, W, H); used = 0;
   if (!S || !S.started) return;
+  build();
   // máy quay đi theo mũi tên
-  const baseY = 820 - H / 2 / sc; let tx = 800, ty = baseY, tz = 1, tip = null;
-  if (fly) {
+  const baseY = 820 - H / 2 / sc; // bình thường nhìn vào người đang tới lượt, bấm 🗺️ để xem cả map
+  const actor = S.players[S.turn], half = Math.min(S.w, W / sc) / 2;
+  let tx = Math.max(half, Math.min(S.w - half, actor.x)), ty = Math.min(baseY + 40, groundAt(actor.x) - 170), tz = 1, tip = null;
+  if (overview) { tz = Math.min(1, W / sc / (S.w + 80)); tx = S.w / 2; ty = 780 - H / 2 / sc / tz; }
+  if (fly && !fly.shown) {
     const k = (now - fly.at) / (1000 / 30), i = Math.max(0, Math.min(Math.floor(k), fly.path.length - 1)); tip = { i, k };
-    if (k < fly.path.length + 24) { [tx, ty] = fly.path[i]; ty = Math.min(ty + 60, baseY + 80); tz = 1.35; }
+    if (k < fly.path.length + 24) { if (!overview) { [tx, ty] = fly.path[i]; ty = Math.min(ty + 60, baseY + 80); tz = 1.2; } } else fly.shown = true;
     if (k >= fly.path.length - 1 && !fly.done) { fly.done = true; impact(); }
   }
   const ease = Math.min(1, dt / 160); cam.x += (tx - cam.x) * ease; cam.y += (ty - cam.y) * ease; cam.z += (tz - cam.z) * ease;
   shake *= .9;
-  g.save(); g.translate(W / 2 + (Math.random() - .5) * shake, H / 2 + (Math.random() - .5) * shake); g.scale(sc * cam.z, sc * cam.z); g.translate(-cam.x, -cam.y);
-  const soil = g.createLinearGradient(0, 400, 0, 900); soil.addColorStop(0, '#a9794a'); soil.addColorStop(1, '#4e342e');
-  const top = [[-900, S.ground[0]], ...S.ground.map((y, i) => [i * 20, y]), [2500, S.ground[80]]];
-  poly([...top, [2500, 1600], [-900, 1600]], soil);
-  for (let i = 0; i < 70; i++) { const x = (i * 137) % 1600; dot(x, groundAt(x) + 30 + (i * 53) % 150, 3 + i % 6, '#0000001f'); }
-  line(top, '#33691e', 18); line(top, '#8bc34a', 9);
-  for (let x = 6; x < 1600; x += 23) { const y = groundAt(x) - 4; line([[x, y], [x + S.wind / 22 + Math.sin(now / 250 + x) * 3, y - 9 - x % 7]], '#7cb342', 3); if (x % 9 === 0) dot(x, y - 6, 4, x % 2 ? '#fff59d' : '#ff8a80'); }
+  const sx = (Math.random() - .5) * shake, sy = (Math.random() - .5) * shake;
+  g.save(); g.translate(W / 2 + sx, H / 2 + sy); g.scale(sc * cam.z, sc * cam.z); g.translate(-cam.x, -cam.y);
   stuck.forEach((s) => arrow(s.x, s.y, s.a));
   S.players.forEach((p, i) => archer(p, i === S.turn && S.winner === null && S.phase === 'aim', now, dt));
   const me = S.players.find((p) => p.id === S.me), a = drag && myTurn() && aim();
@@ -170,10 +243,10 @@ function draw(now) {
     g.globalAlpha = .45; g.setLineDash([9, 9]); line([[me.x, y], [ex, ey]], '#fff', 4); g.setLineDash([]); g.globalAlpha = 1;
     guide(pathOf(me, l.angle, l.power), '#e1bee7', .45, 3.5);
     g.globalAlpha = .7; text(`Lần trước ${Math.round(l.power * 100)}% · ${Math.round(l.angle * 180 / Math.PI)}°`, ex, ey - 14, 17, '#e1bee7');
-    const [lx, ly] = l.end; if (lx >= 0 && lx <= 1600) text('✕', lx, ly + 7, 24, '#e1bee7'); g.globalAlpha = 1;
+    const [lx, ly] = l.end; if (lx >= 0 && lx <= S.w) text('✕', lx, ly + 7, 24, '#e1bee7'); g.globalAlpha = 1;
   }
   if (a) guide(pathOf(S.players[S.turn], a.angle, a.power), '#fff', 1, 4.5);
-  if (tip && !fly.done) {
+  if (tip && fly && !fly.done) {
     const { i } = tip, [x, y] = fly.path[i], [px, py] = fly.path[Math.max(0, i - 1)];
     for (let j = Math.max(1, i - 12); j <= i; j++) { g.globalAlpha = (j - i + 13) / 18; line([fly.path[j - 1], fly.path[j]], '#fff', (j - i + 13) / 2.5); }
     g.globalAlpha = 1; arrow(x, y, Math.atan2(y - py, x - px));
@@ -182,6 +255,7 @@ function draw(now) {
   g.globalAlpha = 1;
   for (let i = pops.length - 1; i >= 0; i--) { const q = pops[i]; if ((q.t -= dt) <= 0) { pops.splice(i, 1); continue; } q.y -= dt * .04; g.globalAlpha = Math.min(1, q.t / 400); text(q.m, q.x, q.y, q.s * Math.min(1, (1500 - q.t) / 180), q.c); }
   g.globalAlpha = 1; g.restore();
+  render3d(sx, sy, dt);
   windFlag(now);
   if (S.winner === null) {
     const name = myTurn() ? 'LƯỢT CỦA BẠN' : `Lượt của ${S.players[S.turn].name}`;
@@ -190,7 +264,7 @@ function draw(now) {
     if (q < 1500) { const slide = q < 250 ? (1 - q / 250) * W : q > 1250 ? -(q - 1250) / 250 * W : 0; g.fillStyle = '#14233bbb'; g.fillRect(slide, H * .26, W, 54); text(name, W / 2 + slide, H * .26 + 37, 28, '#ffd600'); }
   } else {
     if (!won) { won = true; [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => tone(f, f, .25), i * 120)); }
-    if (Math.random() < .5) bits.push({ x: Math.random() * 1600, y: baseY - H / 2 / sc, vx: 0, vy: 60, c: `hsl(${Math.random() * 360},90%,60%)`, r: 6, t: 2500, life: 2500 });
+    if (Math.random() < .5) bits.push({ x: cam.x + (Math.random() - .5) * W / sc / cam.z, y: cam.y - H / 2 / sc / cam.z, vx: 0, vy: 60, c: `hsl(${Math.random() * 360},90%,60%)`, r: 6, t: 2500, life: 2500 });
   }
   if (a) { const x = drag.x0, y = drag.y0; g.setLineDash([6, 6]); line([[x, y], [drag.x, drag.y]], '#ffffffaa', 3); g.setLineDash([]); dot(x, y, 8, '#fff9');
     g.lineWidth = 7; g.strokeStyle = `hsl(${120 - a.power * 120},90%,55%)`; g.beginPath(); g.arc(drag.x, drag.y, 30, -1.57, -1.57 + a.power * 6.283); g.stroke();
