@@ -1,0 +1,6 @@
+{
+  "name": "choi-co-cung-nhau",
+  "private": true,
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=18" }
+}

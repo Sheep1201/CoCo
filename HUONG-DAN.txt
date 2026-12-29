@@ -1,0 +1,32 @@
+ĐƯA GAME LÊN MÁY CHỦ MIỄN PHÍ (GitHub + Render) - làm một lần, khoảng 10 phút
+Làm được bằng trình duyệt trên điện thoại hoặc máy tính.
+
+A. Đưa file lên GitHub
+ 1. Giải nén co-co-online.zip.
+ 2. Vào https://github.com , đăng ký / đăng nhập.
+ 3. Bấm dấu + > New repository. Đặt tên, ví dụ: choi-co. Bấm Create repository.
+ 4. Bấm dòng "uploading an existing file".
+ 5. Chọn TẤT CẢ file bên trong thư mục co-co-online (không chọn cả thư mục), rồi bấm Commit changes.
+
+B. Chạy trên Render
+ 1. Vào https://render.com , bấm đăng ký bằng GitHub.
+ 2. New + > Web Service > chọn repository choi-co (nếu chưa thấy: cấp quyền cho Render).
+ 3. Điền:
+      Language:       Node
+      Build Command:  npm install
+      Start Command:  npm start
+      Instance Type:  Free
+ 4. Bấm Deploy, đợi đến khi hiện "Live".
+ 5. Link dạng https://ten-cua-ban.onrender.com là trang game.
+
+C. Cách chơi
+ - Mở link > Tạo phòng > gửi link phòng (hoặc mã 4 ký tự) cho bạn bè.
+ - Người vào phòng đầu tiên là chủ phòng.
+ - Lỡ thoát: mở lại link phòng và nhập ĐÚNG tên cũ để vào lại.
+
+LƯU Ý CỦA GÓI MIỄN PHÍ
+ - Không ai truy cập khoảng 15 phút thì máy chủ ngủ; lần mở sau chờ khoảng 1 phút.
+ - Máy chủ khởi động lại thì các phòng đang chơi bị mất.
+ - Ai biết mã phòng đều vào được, chỉ gửi cho bạn bè.
+
+CẬP NHẬT GAME SAU NÀY: vào repository > Add file > Upload files, tải đè file mới, Commit. Render tự chạy lại.
