@@ -5,14 +5,17 @@
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}[hidden]{display:none!important}
 body{margin:0;height:100dvh;overflow:hidden;font:700 15px system-ui;color:#14233b;user-select:none;-webkit-user-select:none}
 canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none}
-button,input{font:inherit;border:2px solid #14233b;border-radius:12px;padding:8px 12px;background:#fff;color:#14233b}
-button:disabled{opacity:.4}
-#moves{position:fixed;left:max(10px,env(safe-area-inset-left));bottom:10px;display:flex;gap:10px}
-#moves button{width:64px;height:52px;font-size:22px}
+button,input{font:inherit;border:0;border-radius:14px;padding:9px 13px;background:#fff;color:#14233b;box-shadow:0 4px 0 #9fb0c8,0 6px 14px #0004;transition:transform .1s}
+button[data-t]:active{transform:translateY(4px);box-shadow:0 0 0 #9fb0c8}
+button:disabled{opacity:.4}button[data-t=start],button[data-t=reset],#join button{background:linear-gradient(#ffd54f,#ff9800);box-shadow:0 4px 0 #b35c00}
+input{border:2px solid #c9b98d;box-shadow:none}
+#moves{position:fixed;left:max(10px,env(safe-area-inset-left));bottom:10px;display:flex;gap:12px}
+#moves button{width:62px;height:56px;border-radius:50%;font-size:22px;background:#ffffffd9}
 #skip{position:fixed;right:max(10px,env(safe-area-inset-right));bottom:10px}
-#menu{position:fixed;inset:0;display:flex;background:#06101eaa;overflow:auto;padding:8px}
-#box{margin:auto;width:min(460px,100%);background:#fffaf0;border-radius:16px;padding:12px;text-align:center}
-#box div{margin:5px 0}
+#menu{position:fixed;inset:0;display:flex;background:#06101e88;backdrop-filter:blur(4px);overflow:auto;padding:8px}
+#box{margin:auto;width:min(480px,100%);background:linear-gradient(#fffdf6,#ffefc9);border:3px solid #ffb300;border-radius:22px;padding:14px;text-align:center;box-shadow:0 20px 60px #0008;animation:pop .45s cubic-bezier(.2,1.5,.5,1)}
+@keyframes pop{from{transform:scale(.6);opacity:0}}
+#box div{margin:8px 0}h2,h3{margin:4px 0;color:#c62828}
 #msg{position:fixed;left:50%;top:70px;transform:translateX(-50%);background:#b00020;color:#fff;padding:6px 12px;border-radius:10px;z-index:9}
 @media(orientation:portrait){body::after{content:'🔄 Xoay ngang điện thoại để chơi';position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#fffaf0;z-index:8}}
 </style></head><body>
@@ -70,67 +73,135 @@ addEventListener('click', (e) => {
 addEventListener('submit', (e) => { e.preventDefault(); send('join', { name: $('name').value }); });
 
 const line = (pts, c, w) => { g.strokeStyle = c; g.lineWidth = w; g.lineCap = g.lineJoin = 'round'; g.beginPath(); pts.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke(); };
-const text = (t, x, y, size, c = '#14233b', align = 'center') => { g.font = `800 ${size}px system-ui`; g.textAlign = align; g.fillStyle = c; g.fillText(t, x, y); };
+const dot = (x, y, r, c) => { g.fillStyle = c; g.beginPath(); g.arc(x, y, Math.max(0, r), 0, 7); g.fill(); };
+const poly = (pts, c) => { g.fillStyle = c; g.beginPath(); pts.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.fill(); };
+function text(t, x, y, size, c = '#fff') { g.font = `900 ${size}px system-ui`; g.textAlign = 'center'; g.lineWidth = size / 4; g.lineJoin = 'round'; g.strokeStyle = '#14233bcc'; g.strokeText(t, x, y); g.fillStyle = c; g.fillText(t, x, y); }
 function arrow(x, y, a) {
-  const c = Math.cos(a), s = Math.sin(a);
-  line([[x - c * 34, y - s * 34], [x, y]], '#5d4037', 3);
-  line([[x - Math.cos(a - .5) * 11, y - Math.sin(a - .5) * 11], [x, y], [x - Math.cos(a + .5) * 11, y - Math.sin(a + .5) * 11]], '#263238', 3);
+  const c = Math.cos(a), s = Math.sin(a), at = (d, n) => [x - c * d - s * n, y - s * d + c * n];
+  line([at(36, 0), [x, y]], '#6d4c41', 3.5);
+  poly([[x + c * 4, y + s * 4], at(10, 6), at(10, -6)], '#37474f');
+  poly([at(28, 0), at(38, 7), at(34, 0), at(38, -7)], '#ff7043');
 }
-function archer(p, turn) {
-  const y = groundAt(p.x), c = p.hp > 0 ? p.color : '#777';
-  if (p.hp <= 0) { line([[p.x - 40, y - 5], [p.x + 25, y - 5]], c, 5); g.beginPath(); g.arc(p.x + 36, y - 11, 11, 0, 7); g.stroke(); return; }
-  const a = turn && drag && aim(), others = S.players.find((q) => q !== p && q.hp > 0);
-  const angle = a ? a.angle : others && others.x < p.x ? Math.PI : 0, pull = a ? a.power : 0;
-  line([[p.x - 11, y], [p.x, y - 32], [p.x + 11, y]], c, 5); line([[p.x, y - 32], [p.x, y - 64]], c, 5);
-  g.beginPath(); g.arc(p.x, y - 78, 12, 0, 7); g.fillStyle = '#fff'; g.fill(); g.stroke();
-  const sx = p.x, sy = y - 58, dx = Math.cos(angle), dy = Math.sin(-angle), at = (d, n = 0) => [sx + dx * d - dy * n, sy + dy * d + dx * n];
-  const nock = at(16 - pull * 22);
-  line([[sx, sy], at(26)], c, 4); line([[sx, sy], nock], c, 4);
-  line([at(14, -26), at(26, -14), at(30), at(26, 14), at(14, 26)], '#8d5524', 4);
-  line([at(14, -26), nock, at(14, 26)], '#455a64', 1.5);
-  if (a) arrow(...at(38 - pull * 22), Math.atan2(dy, dx));
-  text(p.name, p.x, y - 118, 20, c);
-  g.fillStyle = '#0005'; g.fillRect(p.x - 30, y - 110, 60, 8); g.fillStyle = p.hp > 40 ? '#2e9d4a' : '#d32f2f'; g.fillRect(p.x - 30, y - 110, p.hp * .6, 8);
-  if (turn) { text('▼', p.x, y - 142, 22, '#e65100'); g.fillStyle = '#0005'; g.fillRect(p.x - 30, y - 100, 60, 5); g.fillStyle = '#fbc02d'; g.fillRect(p.x - 30, y - 100, p.stamina * .6, 5); }
+// hạt, chữ bay, tên cắm lại, rung màn hình
+const bits = [], pops = [], stuck = [], seenPos = new Map(), cam = { x: 800, y: 400, z: 1 };
+let shake = 0, turnAt = 0, lastTurn = null, won = false, last = 0;
+function burst(x, y, n, colors, v = 260, life = 700) { for (let i = 0; i < n; i++) { const a = Math.random() * 6.28, sp = v * (.3 + Math.random()); bits.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - v / 2, c: colors[i % colors.length], r: 2 + Math.random() * 5, t: life, life }); } }
+let ac;
+addEventListener('pointerdown', () => { try { ac ||= new AudioContext(); ac.resume(); } catch {} });
+function tone(f, to, dur, type = 'triangle', vol = .12) { if (!ac) return; const o = ac.createOscillator(), a = ac.createGain(), t = ac.currentTime; o.type = type; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(to, t + dur); a.gain.setValueAtTime(vol, t); a.gain.exponentialRampToValueAtTime(.001, t + dur); o.connect(a).connect(ac.destination); o.start(t); o.stop(t + dur); }
+function impact() {
+  const [x, y] = fly.path[fly.path.length - 1], [px, py] = fly.path[Math.max(0, fly.path.length - 2)], a = Math.atan2(y - py, x - px);
+  if (fly.dmg) {
+    const head = fly.part === 'head';
+    burst(x, y, head ? 50 : 24, ['#ff1744', '#ffea00', '#fff'], head ? 380 : 260);
+    pops.push({ x, y: y - 30, s: head ? 54 : 38, c: head ? '#ffea00' : '#ff8a80', t: 1400, m: `${{ head: '💥 TRÚNG ĐẦU', body: 'Trúng thân', legs: 'Trúng chân' }[fly.part]} -${fly.dmg}` });
+    shake = head ? 22 : 11; tone(head ? 520 : 220, 60, .3, 'square', .15); navigator.vibrate?.(head ? 150 : 60);
+  } else if (x >= 0 && x <= 1600) { stuck.push({ x, y, a }); if (stuck.length > 12) stuck.shift(); burst(x, y, 16, ['#8d6e48', '#7cb342'], 160, 500); shake = 4; tone(140, 50, .15); }
+}
+const pathOf = (p, angle, power) => { const v = 250 + power * 1000, out = []; let x = p.x, y = groundAt(p.x) - 58, vx = Math.cos(angle) * v, vy = -Math.sin(angle) * v; for (let i = 1; i <= 36; i++) { vx += S.wind / 120; vy += 5; x += vx / 120; y += vy / 120; if (i % 4 === 0) out.push([x, y]); } return out; };
+function guide(pts, c, alpha, r) { pts.forEach(([x, y], i) => { g.globalAlpha = alpha * (1 - i / (pts.length + 1)); dot(x, y, r + 1.5, '#14233b'); dot(x, y, r, c); }); g.globalAlpha = 1; }
+function archer(p, turn, now, dt) {
+  let v = seenPos.get(p.id);
+  if (!v) seenPos.set(p.id, v = { x: p.x, hp: p.hp, dead: p.hp <= 0 ? 1 : 0 });
+  const walking = Math.abs(p.x - v.x) > 1; v.x += (p.x - v.x) * Math.min(1, dt / 90); v.hp += (p.hp - v.hp) * Math.min(1, dt / 350);
+  if (p.hp <= 0) v.dead = Math.min(1, v.dead + dt / 600); else v.dead = 0;
+  const x = v.x, y = groundAt(x), c = p.color, a = turn && drag && aim();
+  const other = S.players.find((q) => q !== p && q.hp > 0);
+  const angle = a ? a.angle : p.last ? p.last.angle : other && other.x < x ? Math.PI : 0, pull = a ? a.power : 0;
+  g.save(); g.translate(x, y); g.scale(1, .3); dot(0, 0, 26, '#0004'); g.restore();
+  if (turn) { g.strokeStyle = '#ffd600'; g.lineWidth = 4; g.beginPath(); g.ellipse(x, y, 32 + Math.sin(now / 200) * 5, 10, 0, 0, 7); g.stroke(); }
+  g.save(); g.translate(x, y); g.rotate(v.dead * (p.id % 2 ? 1 : -1) * 1.5);
+  const step = walking ? Math.sin(now / 60) * 12 : 0, bob = Math.sin(now / 350 + p.id) * 1.5;
+  const hip = [0, -32], neck = [0, -64 + bob];
+  const dx = Math.cos(angle), dy = -Math.sin(angle), at = (d, n = 0) => [dx * d - dy * n, -58 + bob + dy * d + dx * n];
+  const nock = at(16 - pull * 24);
+  const body = (col, w) => { line([[-11 - step, 0], hip, [11 + step, 0]], col, w); line([hip, neck], col, w); line([[0, -58 + bob], at(26)], col, w - 1); line([[0, -58 + bob], nock], col, w - 1); dot(0, -78 + bob, 12 + (w - 5) / 2, col); };
+  body('#fff', 9); body(c, 5); dot(0, -78 + bob, 9, '#ffe0bd'); dot(dx >= 0 ? 4 : -4, -79 + bob, 2, '#222');
+  line([[-11, -82 + bob], [11, -82 + bob]], c, 4); line([[dx >= 0 ? -10 : 10, -82 + bob], [dx >= 0 ? -24 : 24, -78 + Math.sin(now / 120) * 4]], c, 3);
+  if (v.dead < 1) { line([at(12, -28), at(27, -15), at(31), at(27, 15), at(12, 28)], '#8d5524', 5); line([at(12, -28), nock, at(12, 28)], '#eceff1', 1.5); if (a) arrow(...at(40 - pull * 24), Math.atan2(dy, dx)); }
+  g.restore();
+  if (p.hp <= 0) return;
+  text(p.name, x, y - 122, 20);
+  const bar = (yy, h, f, col) => { g.fillStyle = col; g.fillRect(x - 32, yy, 64 * Math.max(0, f), h); };
+  bar(y - 116, 9, 1, '#14233baa'); bar(y - 116, 9, v.hp / 100, '#fff'); bar(y - 116, 9, p.hp / 100, p.hp > 40 ? '#43d65f' : '#ff5252');
+  if (turn) { bar(y - 104, 5, 1, '#14233baa'); bar(y - 104, 5, p.stamina / 100, '#ffca28'); poly([[x - 11, y - 160 + Math.sin(now / 180) * 6], [x + 11, y - 160 + Math.sin(now / 180) * 6], [x, y - 144 + Math.sin(now / 180) * 6]], '#ffd600'); }
+}
+function windFlag(now) {
+  const w = S.wind, n = Math.round(Math.abs(w) / 10), d = w < 0 ? -1 : 1, x = W / 2, y = 8, len = 18 + n * 3.2;
+  g.fillStyle = '#14233bb0'; g.beginPath(); g.roundRect(x - 78, 4, 156, 62, 16); g.fill();
+  line([[x, y + 2], [x, y + 38]], '#eee', 3); dot(x, y + 2, 3.5, '#ffd600');
+  const wave = Math.sin(now / (160 - n * 7)) * (n ? 4 : 1);
+  if (n) { g.fillStyle = n > 9 ? '#ff5252' : n > 4 ? '#ffb300' : '#4fc3f7'; g.beginPath(); g.moveTo(x, y + 4); g.quadraticCurveTo(x + d * len / 2, y + 6 + wave, x + d * len, y + 13 - wave); g.quadraticCurveTo(x + d * len / 2, y + 18 + wave, x, y + 22); g.fill(); }
+  else poly([[x, y + 4], [x + 9, y + 26], [x, y + 20]], '#4fc3f7');
+  text(n ? `Gió ${n}` : 'Lặng gió', x, y + 53, 14);
 }
 function draw(now) {
   requestAnimationFrame(draw);
-  const sky = g.createLinearGradient(0, 0, 0, H); sky.addColorStop(0, '#8fd0f5'); sky.addColorStop(1, '#fff3d6');
+  const dt = Math.min(50, now - last || 16); last = now;
+  const sky = g.createLinearGradient(0, 0, 0, H); sky.addColorStop(0, '#2b5fa8'); sky.addColorStop(.55, '#86c8f2'); sky.addColorStop(1, '#ffd9a0');
   g.fillStyle = sky; g.fillRect(0, 0, W, H);
+  dot(W * .82, H * .22, 52, '#fff3b055'); dot(W * .82, H * .22, 32, '#fff3b0');
+  const wind = S?.wind || 20;
+  for (let i = 0; i < 6; i++) { const span = W + 240, x = (((i * 233 + now * wind / 4000) % span) + span) % span - 120, y = 40 + (i * 67) % (H * .35);
+    dot(x, y, 22, '#ffffffb0'); dot(x + 25, y - 9, 28, '#ffffffb0'); dot(x + 54, y, 20, '#ffffffb0'); }
+  [['#7d9cc4', .62, 90], ['#5f8f78', .74, 60]].forEach(([c, h, amp], k) => { const pts = [[0, H]]; for (let x = 0; x <= W + 40; x += 40) pts.push([x, H * h + Math.sin((x + cam.x * (k + 1) * .08) / (130 - k * 40) + k * 2) * amp * .5]); pts.push([W, H]); poly(pts, c); });
   if (!S || !S.started) return;
-  g.save(); g.translate(ox, oy); g.scale(sc, sc);
-  g.beginPath(); g.moveTo(-800, 1400); g.lineTo(-800, S.ground[0]);
-  S.ground.forEach((y, i) => g.lineTo(i * 20, y));
-  g.lineTo(2400, S.ground[80]); g.lineTo(2400, 1400); g.fillStyle = '#8d6e48'; g.fill();
-  line(S.ground.map((y, i) => [i * 20, y]), '#558b2f', 10);
-  S.players.forEach((p, i) => archer(p, i === S.turn && S.winner === null && S.phase === 'aim'));
-  // đường gợi ý ngắn và mờ dần
-  const a = drag && myTurn() && aim();
-  if (a) {
-    const p = S.players[S.turn], v = 250 + a.power * 1000;
-    let x = p.x, y = groundAt(p.x) - 58, vx = Math.cos(a.angle) * v, vy = -Math.sin(a.angle) * v;
-    for (let i = 1; i <= 30; i++) { vx += S.wind / 120; vy += 600 / 120; x += vx / 120; y += vy / 120;
-      if (i % 4 === 0) { g.globalAlpha = 1 - i / 34; g.beginPath(); g.arc(x, y, 4, 0, 7); g.fillStyle = '#14233b'; g.fill(); } }
-    g.globalAlpha = 1;
-  }
+  // máy quay đi theo mũi tên
+  const baseY = 820 - H / 2 / sc; let tx = 800, ty = baseY, tz = 1, tip = null;
   if (fly) {
-    const k = Math.max(0, (now - fly.at) / (1000 / 30)), i = Math.min(Math.floor(k), fly.path.length - 1);
-    const [x, y] = fly.path[i], [px, py] = fly.path[Math.max(0, i - 1)];
-    arrow(x, y, Math.atan2(y - py, x - px));
-    if (i === fly.path.length - 1 && fly.dmg) text(`${{ head: 'TRÚNG ĐẦU', body: 'Trúng thân', legs: 'Trúng chân' }[fly.part]} -${fly.dmg}`, x, y - 40 - Math.min(40, (k - i)), 34, '#c62828');
+    const k = (now - fly.at) / (1000 / 30), i = Math.max(0, Math.min(Math.floor(k), fly.path.length - 1)); tip = { i, k };
+    if (k < fly.path.length + 24) { [tx, ty] = fly.path[i]; ty = Math.min(ty + 60, baseY + 80); tz = 1.35; }
+    if (k >= fly.path.length - 1 && !fly.done) { fly.done = true; impact(); }
   }
-  g.restore();
-  const w = S.wind, strength = Math.round(Math.abs(w) / 10);
-  text(`Gió ${strength === 0 ? 'lặng' : `${w < 0 ? '⬅' : ''} ${strength} ${w > 0 ? '➡' : ''}`}`, W / 2, 28, 18);
-  if (S.winner === null) text(myTurn() ? 'Lượt của bạn: chạm, kéo ra sau rồi thả' : `Lượt của ${S.players[S.turn].name}`, W / 2, 50, 14);
-  if (a) text(`Lực ${Math.round(a.power * 100)}% · Góc ${Math.round(a.angle * 180 / Math.PI)}°`, W / 2, 72, 14, '#e65100');
+  const ease = Math.min(1, dt / 160); cam.x += (tx - cam.x) * ease; cam.y += (ty - cam.y) * ease; cam.z += (tz - cam.z) * ease;
+  shake *= .9;
+  g.save(); g.translate(W / 2 + (Math.random() - .5) * shake, H / 2 + (Math.random() - .5) * shake); g.scale(sc * cam.z, sc * cam.z); g.translate(-cam.x, -cam.y);
+  const soil = g.createLinearGradient(0, 400, 0, 900); soil.addColorStop(0, '#a9794a'); soil.addColorStop(1, '#4e342e');
+  const top = [[-900, S.ground[0]], ...S.ground.map((y, i) => [i * 20, y]), [2500, S.ground[80]]];
+  poly([...top, [2500, 1600], [-900, 1600]], soil);
+  for (let i = 0; i < 70; i++) { const x = (i * 137) % 1600; dot(x, groundAt(x) + 30 + (i * 53) % 150, 3 + i % 6, '#0000001f'); }
+  line(top, '#33691e', 18); line(top, '#8bc34a', 9);
+  for (let x = 6; x < 1600; x += 23) { const y = groundAt(x) - 4; line([[x, y], [x + S.wind / 22 + Math.sin(now / 250 + x) * 3, y - 9 - x % 7]], '#7cb342', 3); if (x % 9 === 0) dot(x, y - 6, 4, x % 2 ? '#fff59d' : '#ff8a80'); }
+  stuck.forEach((s) => arrow(s.x, s.y, s.a));
+  S.players.forEach((p, i) => archer(p, i === S.turn && S.winner === null && S.phase === 'aim', now, dt));
+  const me = S.players.find((p) => p.id === S.me), a = drag && myTurn() && aim();
+  if (me?.last && myTurn()) {
+    const l = me.last, y = groundAt(me.x) - 58, len = 40 + l.power * 110, ex = me.x + Math.cos(l.angle) * len, ey = y - Math.sin(l.angle) * len;
+    g.globalAlpha = .45; g.setLineDash([9, 9]); line([[me.x, y], [ex, ey]], '#fff', 4); g.setLineDash([]); g.globalAlpha = 1;
+    guide(pathOf(me, l.angle, l.power), '#e1bee7', .45, 3.5);
+    g.globalAlpha = .7; text(`Lần trước ${Math.round(l.power * 100)}% · ${Math.round(l.angle * 180 / Math.PI)}°`, ex, ey - 14, 17, '#e1bee7');
+    const [lx, ly] = l.end; if (lx >= 0 && lx <= 1600) text('✕', lx, ly + 7, 24, '#e1bee7'); g.globalAlpha = 1;
+  }
+  if (a) guide(pathOf(S.players[S.turn], a.angle, a.power), '#fff', 1, 4.5);
+  if (tip && !fly.done) {
+    const { i } = tip, [x, y] = fly.path[i], [px, py] = fly.path[Math.max(0, i - 1)];
+    for (let j = Math.max(1, i - 12); j <= i; j++) { g.globalAlpha = (j - i + 13) / 18; line([fly.path[j - 1], fly.path[j]], '#fff', (j - i + 13) / 2.5); }
+    g.globalAlpha = 1; arrow(x, y, Math.atan2(y - py, x - px));
+  }
+  for (let i = bits.length - 1; i >= 0; i--) { const b = bits[i]; if ((b.t -= dt) <= 0) { bits.splice(i, 1); continue; } b.vy += dt * .7; b.x += b.vx * dt / 1000; b.y += b.vy * dt / 1000; g.globalAlpha = b.t / b.life; dot(b.x, b.y, b.r, b.c); }
+  g.globalAlpha = 1;
+  for (let i = pops.length - 1; i >= 0; i--) { const q = pops[i]; if ((q.t -= dt) <= 0) { pops.splice(i, 1); continue; } q.y -= dt * .04; g.globalAlpha = Math.min(1, q.t / 400); text(q.m, q.x, q.y, q.s * Math.min(1, (1500 - q.t) / 180), q.c); }
+  g.globalAlpha = 1; g.restore();
+  windFlag(now);
+  if (S.winner === null) {
+    const name = myTurn() ? 'LƯỢT CỦA BẠN' : `Lượt của ${S.players[S.turn].name}`;
+    if (S.turn !== lastTurn && S.phase === 'aim') { lastTurn = S.turn; turnAt = now; }
+    const q = now - turnAt;
+    if (q < 1500) { const slide = q < 250 ? (1 - q / 250) * W : q > 1250 ? -(q - 1250) / 250 * W : 0; g.fillStyle = '#14233bbb'; g.fillRect(slide, H * .26, W, 54); text(name, W / 2 + slide, H * .26 + 37, 28, '#ffd600'); }
+  } else {
+    if (!won) { won = true; [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => tone(f, f, .25), i * 120)); }
+    if (Math.random() < .5) bits.push({ x: Math.random() * 1600, y: baseY - H / 2 / sc, vx: 0, vy: 60, c: `hsl(${Math.random() * 360},90%,60%)`, r: 6, t: 2500, life: 2500 });
+  }
+  if (a) { const x = drag.x0, y = drag.y0; g.setLineDash([6, 6]); line([[x, y], [drag.x, drag.y]], '#ffffffaa', 3); g.setLineDash([]); dot(x, y, 8, '#fff9');
+    g.lineWidth = 7; g.strokeStyle = `hsl(${120 - a.power * 120},90%,55%)`; g.beginPath(); g.arc(drag.x, drag.y, 30, -1.57, -1.57 + a.power * 6.283); g.stroke();
+    text(`${Math.round(a.power * 100)}% · ${Math.round(a.angle * 180 / Math.PI)}°`, drag.x, drag.y - 46, 17); }
 }
 requestAnimationFrame(draw);
 const es = new EventSource('events?token=' + token);
 es.onmessage = (e) => {
   S = JSON.parse(e.data);
-  if (S.gid !== gid) { gid = S.gid; seen = 0; fly = null; drag = null; }
-  if (S.shot && S.shot.n !== seen) { seen = S.shot.n; fly = { ...S.shot, at: performance.now() }; }
+  if (S.gid !== gid) { gid = S.gid; seen = 0; fly = null; drag = null; stuck.length = bits.length = pops.length = 0; seenPos.clear(); lastTurn = null; won = false; }
+  if (S.shot && S.shot.n !== seen) { seen = S.shot.n; fly = { ...S.shot, at: performance.now() }; tone(700, 180, .25, 'sawtooth', .08); }
   if (S.phase === 'aim' && S.players[S.turn]?.id === S.me) fly = null;
   ui();
 };
