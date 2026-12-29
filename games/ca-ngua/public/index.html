@@ -134,7 +134,7 @@ const cur = () => S.players[S.turn];
 const myTurn = () => S.started && S.phase !== 'over' && S.mine.includes(cur().id) && !cur().bot;
 function describe(m) {
   const n = `Ngựa ${m.h + 1}`;
-  if (m.kind === 'fly') { const s = (cur().seat + (m.to + 1) / PER) % S.arms; return `🕊️ ${n}: bay tới cửa chuồng ⌂ ${NATIONS[s].flag} ${S.seatNames[s]}`; }
+  if (m.kind === 'fly') { const s = (cur().seat + (m.to + 1) / PER) % S.arms; return `🕊️ ${n}: bay tới cửa chuồng ⌂ ${NATIONS[s].flag} ${S.seatNames[s]}${m.kick !== null ? ` ⚔️ hạ ${esc(S.players.find((p) => p.id === m.kick).name)}` : ''}`; }
   const kick = m.kick !== null ? ` ⚔️ hạ ${esc(S.players.find((p) => p.id === m.kick).name)}` : '';
   if (m.kind === 'exit') return `🐎 Xuất quân${kick}`;
   if (m.kind === 'climb') return `⭐ ${n} lên bậc ${m.to - S.arms * PER + 1}`;
@@ -175,7 +175,7 @@ function drawPanel() {
   $('players').innerHTML = !S.started ? '' : S.players.map((p, i) => {
     const hs = S.horses[p.id] || [], climbed = hs.filter((x) => x >= S.arms * PER).length;
     return `<div class="pl ${i === S.turn && S.phase !== 'over' ? 'turn' : ''} ${p.kicked ? 'out' : ''}" style="--c:${COLORS[p.seat]}">
-      <span title="${NATIONS[p.seat].name}">${NATIONS[p.seat].flag}</span><span class="n">${p.bot ? '🤖 ' : ''}${esc(p.name)}${p.online ? '' : ' ⚠️'}</span><span>${S.phase === 'order' ? '🎲' + ((S.order[p.id] || []).join('·') || '?') : `⭐${climbed}/${S.settings.horses}`}</span>
+      <span title="${NATIONS[p.seat].name}">${NATIONS[p.seat].flag}</span><span class="n">${p.bot ? '🤖 ' : ''}${esc(p.name)}${p.online ? '' : ' ⚠️'}${S.frozen[p.id] ? ' ❄️' : ''}</span><span>${S.phase === 'order' ? '🎲' + ((S.order[p.id] || []).join('·') || '?') : `⭐${climbed}/${S.settings.horses}`}</span>
       ${S.isHost && !p.kicked && S.phase !== 'over' && !S.mine.includes(p.id) ? `<button class="small alt" data-a="kick" data-id="${p.id}" title="Loại">✕</button>` : ''}</div>`;
   }).join('');
   if (!S.started) { $('title').textContent = 'Đang chờ bắt đầu'; $('actions').innerHTML = ''; }
@@ -242,7 +242,7 @@ function drawMenu() {
     <label style="display:flex;gap:8px;align-items:center">Bản đồ <select id="themeSel" style="flex:1">${Object.entries(THEMES).map(([k, t]) => `<option value="${k}" ${k === themeKey ? 'selected' : ''}>${t.name}</option>`).join('')}</select></label>
     ${[['fly', '🕊️ Luật bay'], ['cards', '🃏 Ô thẻ bài'], ['pass', '⏭️ Cho bỏ lượt']].map(([k, t]) => `<label style="display:flex;justify-content:space-between;align-items:center">${t}<input type="checkbox" data-set="${k}" ${S.settings[k] ? 'checked' : ''} ${S.isHost ? '' : 'disabled'}></label>`).join('')}
     <div class="row"><button data-a="demo">⚔️ Xem thử hiệu ứng đá ngựa</button></div>
-    <p><b>Luật:</b> đầu ván mỗi người đổ xúc xắc, điểm cao đi trước. đổ ${S.settings.dice > 1 ? 'có đôi, hoặc có cả 1 và 6,' : 'được 1 hoặc 6'} thì được xuất quân và đổ tiếp (tối đa 3 lượt liền). Ngựa đi theo tổng điểm, phải dừng đúng ô ⌂ trước chuồng${S.settings.dice > 1 ? ' (nếu tổng đi quá thì được đi theo một viên)' : ''}. Đá ngựa đối phương khi đến đúng ô của nó. Từ ⌂, đổ số nào lên bậc đó; muốn leo tiếp phải đổ đúng bậc kế.${S.settings.fly ? ' <b>Bay:</b> đổ được 1 và đường không có ngựa cản thì được bay tới cửa chuồng ⌂ gần nhất phía trước (của đối thủ hoặc chuồng trống), không được đá.' : ''}${S.settings.cards ? ' <b>Thẻ bài:</b> dừng đúng ô có lá bài thì được chọn 1 thẻ.' : ''} Ai có ${S.settings.horses} ngựa chiếm ${S.settings.horses} bậc cao nhất trước là thắng.</p>
+    <p><b>Luật:</b> đầu ván mỗi người đổ xúc xắc, điểm cao đi trước. đổ ${S.settings.dice > 1 ? 'có đôi, hoặc có cả 1 và 6,' : 'được 1 hoặc 6'} thì được xuất quân và đổ tiếp (tối đa 3 lượt liền). Ngựa đi theo tổng điểm, phải dừng đúng ô ⌂ trước chuồng${S.settings.dice > 1 ? ' (nếu tổng đi quá thì được đi theo một viên)' : ''}. Đá ngựa đối phương khi đến đúng ô của nó. Từ ⌂, đổ số nào lên bậc đó; muốn leo tiếp phải đổ đúng bậc kế.${S.settings.fly ? ' <b>Bay:</b> đổ được 1 và đường không có ngựa cản thì được bay tới cửa chuồng ⌂ gần nhất phía trước (của đối thủ hoặc chuồng trống); quân địch đang đứng ở ô đó bị đá.' : ''}${S.settings.cards ? ' <b>Thẻ bài:</b> dừng đúng ô có lá bài thì được chọn 1 thẻ.' : ''} Ai có ${S.settings.horses} ngựa chiếm ${S.settings.horses} bậc cao nhất trước là thắng.</p>
     ${S.isHost && S.started ? `<div class="row">${S.phase !== 'over' ? '<button data-a="endgame">🏁 Kết thúc ván</button>' : ''}<button data-a="reset">↻ Ván mới</button></div>` : ''}
     <div class="row"><button class="green" data-a="close">Đóng</button></div>`;
 }
@@ -315,7 +315,7 @@ document.addEventListener('click', async (e) => {
   if (a === 'showres') { hiddenRes = null; shownRes = null; return drawResults(); }
   if (a === 'move') return choose(Number(b.dataset.k));
   if (a === 'pass') { selected = null; return send('pass', { rolls: S.rolls }); }
-  if (a === 'card') return send('card', { k: Number(b.dataset.k), rolls: S.rolls });
+  if (a === 'card') return send('card', { k: Number(b.dataset.k), rolls: S.rolls, card: S.card && S.card.n });
   if (a === 'seat') return send('seat', { seat: Number(b.dataset.seat) });
   if (a === 'addlocal') { const name = $('localName').value.trim(); if (name && await send('addlocal', { name })) $('localName').value = ''; return; }
   if (a === 'kick') {
