@@ -30,6 +30,11 @@ function swap(g, a, b) {
 // Đổi chỗ được lợi khi quân kia đi xa hơn mình (tính theo đường của mình)
 const gain = (g, t) => { const o = g.at(t.target, t.th); return o ? g.posAt(g.p.seat, g.cellOf(o.p.seat, o.x)) - g.pos : 0; };
 
+// quân đối thủ đang ở ô chiến thắng, bậc cao đứng trước
+const ladderFoes = (g) => g.active().filter((q) => q !== g.p)
+  .flatMap((q) => g.S.horses[q.id].map((x, h) => ({ p: q, h, x })))
+  .filter((o) => o.x >= g.L).sort((a, b) => b.x - a.x);
+
 module.exports = [
   stepCard('fwd', '⏩', 10, (g) => 2 + g.rand(5), 55),
   stepCard('back', '⏪', 6, (g) => -(1 + g.rand(3)), 5),
@@ -193,5 +198,119 @@ module.exports = [
       return pick(g, outcomes)();
     },
     bot: () => 4,
+  },
+
+  // ---------- Thẻ thêm ----------
+  {
+    id: 'charge', icon: '⚡', weight: 5,
+    offer(g) {
+      const t = g.foes().filter((o) => o.gap > 0 && o.gap <= 10 && g.pos + o.gap < g.L).sort((a, b) => a.gap - b.gap)[0];
+      return t && { target: t.p.id, th: t.h, label: `Xung phong: lao tới hạ ${g.who(t)} cách ${t.gap} bước` };
+    },
+    play(g, c) {
+      const t = g.at(c.target, c.th);
+      if (!t) return;
+      const to = g.posAt(g.p.seat, g.cellOf(t.p.seat, t.x));
+      g.capture(t.p, t.h);
+      g.move(g.p, g.h, to, false);
+    },
+    bot: () => 145,
+  },
+  {
+    id: 'chase', icon: '💨', weight: 5,
+    offer(g) {
+      const t = g.foes().filter((o) => o.gap > 2 && g.pos + o.gap - 1 < g.L && !g.occupant((o.cell - 1 + g.L) % g.L)).sort((a, b) => a.gap - b.gap)[0];
+      return t && { to: g.pos + t.gap - 1, label: `Áp sát: phi tới ngay sau ${g.who(t)} (${t.gap - 1} bước)` };
+    },
+    play(g, c) { if (!g.occupant(g.cellOf(g.p.seat, c.to))) g.move(g.p, g.h, c.to); },
+    bot: () => 80,
+  },
+  {
+    id: 'hook', icon: '🪢', weight: 5,
+    offer(g) {
+      const cell = (g.here - 1 + g.L) % g.L, list = g.foes().filter((o) => o.gap > 0 && o.gap <= 12);
+      if (!list.length || g.occupant(cell)) return null;
+      const t = pick(g, list);
+      return { target: t.p.id, th: t.h, label: `Dây thòng lọng: lôi ${g.who(t)} về ngay sau bạn` };
+    },
+    play(g, c) {
+      const t = g.at(c.target, c.th), cell = (g.here - 1 + g.L) % g.L;
+      if (t && !g.occupant(cell)) g.move(t.p, t.h, g.posAt(t.p.seat, cell));
+    },
+    bot: () => 55,
+  },
+  {
+    id: 'lightning', icon: '🌩️', weight: 2,
+    offer: (g) => (g.foes().length ? { label: 'Sét đánh: hạ ngẫu nhiên 1 quân địch bất kỳ trên đường' } : null),
+    play(g) { const list = g.foes(); if (list.length) { const t = pick(g, list); g.capture(t.p, t.h); } },
+    bot: () => 135,
+  },
+  {
+    id: 'sacrifice', icon: '🧨', weight: 3,
+    offer(g) {
+      const n = g.foes().filter((o) => o.dist <= 8).length;
+      return n >= 2 ? { label: `Cảm tử: ngựa này về chuồng, hạ cả ${n} quân địch trong vòng 8 ô` } : null;
+    },
+    play(g) {
+      g.foes().filter((o) => o.dist <= 8).forEach((o) => g.capture(o.p, o.h));
+      g.move(g.p, g.h, -1);
+    },
+    bot: (g) => (g.pos < g.L / 3 ? 155 : 1),
+  },
+  {
+    id: 'rally', icon: '📣', weight: 5,
+    offer: (g) => (g.mineFree().some((o) => { const r = g.reachable(g.p, o.x, o.x + 3); return r && !r.victim; }) && g.all().filter((o) => o.p === g.p).length >= 2
+      ? { label: 'Hiệu lệnh: mọi quân của bạn trên đường tiến 3 bước' } : null),
+    play(g) {
+      for (const o of g.all().filter((x) => x.p === g.p).sort((a, b) => b.x - a.x)) {
+        const r = g.reachable(g.p, o.x, o.x + 3);
+        if (r && !r.victim) g.move(g.p, o.h, r.to, false);
+      }
+    },
+    bot: () => 75,
+  },
+  {
+    id: 'retreat', icon: '🌬️', weight: 4,
+    offer: (g) => (g.foes().some((o) => o.x >= 3) ? { label: 'Cuồng phong: mọi quân địch trên đường lùi 3 bước' } : null),
+    play(g) {
+      for (const o of g.foes().sort((a, b) => a.x - b.x)) {
+        if (o.x >= 3 && !g.occupant(g.cellOf(o.p.seat, o.x - 3))) g.move(o.p, o.h, o.x - 3, false);
+      }
+    },
+    bot: () => 62,
+  },
+  {
+    id: 'ladder', icon: '🪜', weight: 4,
+    offer(g) {
+      const hs = g.S.horses[g.p.id], gate = g.L - 1;
+      // quân trên chuồng chưa ở bậc 6 và bậc kế đang trống
+      const i = hs.findIndex((x) => x > gate && x < gate + 6 && !hs.includes(x + 1));
+      return i < 0 ? null : { i, label: `Thang mây: ngựa ${i + 1} trên chuồng leo thêm 1 bậc` };
+    },
+    play(g, c) { g.move(g.p, c.i, g.S.horses[g.p.id][c.i] + 1); },
+    bot: () => 120,
+  },
+  {
+    id: 'blizzard', icon: '🧊', weight: 2,
+    offer: (g) => (g.active().length > 2 ? { label: 'Bão tuyết: TẤT CẢ đối thủ mất lượt kế tiếp' } : null),
+    play(g) { g.active().filter((q) => q !== g.p).forEach((q) => g.freeze(q.id)); },
+    bot: () => 110,
+  },
+  {
+    id: 'cardrain', icon: '🎴', weight: 4,
+    offer: () => ({ label: 'Mưa thẻ: rải thêm 3 lá bài lên đường và được đổ tiếp' }),
+    play(g) { g.spawn(3); return 'reroll'; },
+    bot: () => 56,
+  },
+  {
+    // CỰC HIẾM: chỉ xuất hiện khi đối thủ có quân trên ô chiến thắng; người rút được tự chọn ô thả
+    id: 'drag', icon: '🪝', weight: 1,
+    offer: (g) => (ladderFoes(g).length && g.rand(3) === 0 ? { label: '★ CỰC HIẾM: kéo 1 quân địch khỏi ô chiến thắng ra ô đường bất kỳ' } : null),
+    play(g) {
+      const horses = ladderFoes(g).map((o) => ({ id: o.p.id, h: o.h, label: `${g.who(o)} · bậc ${o.x - g.L + 1}` }));
+      const cells = [...Array(g.L).keys()].filter((c) => !g.occupant(c));
+      return horses.length && cells.length ? { pick: { horses, cells } } : undefined;
+    },
+    bot: () => 200,
   },
 ];
