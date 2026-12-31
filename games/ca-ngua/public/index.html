@@ -65,6 +65,20 @@ dialog>*+*{margin-top:8px}
 @media (orientation:portrait){#notes{top:auto;bottom:calc(36dvh + 10px)}}
 .err{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);background:#d32016;color:#fff;padding:.5em 1em;border-radius:10px;font-weight:800;z-index:50;max-width:92vw}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+/* Khung chat */
+#chatBtn{position:fixed;right:10px;bottom:12px;z-index:23;width:52px;height:52px;border-radius:50%;padding:0;font-size:24px;border:3px solid #fff}
+#chatBadge{position:absolute;top:-6px;right:-6px;min-width:22px;padding:0 5px;border-radius:99px;background:var(--gold);color:var(--ink);font-size:13px;line-height:22px}
+#chatBox{position:fixed;right:8px;bottom:8px;z-index:24;width:min(340px,calc(100vw - 16px));height:min(420px,70dvh);display:flex;flex-direction:column;gap:6px;padding:8px;background:#fffaf0;border:3px solid var(--gold);border-radius:16px;box-shadow:0 18px 40px #000a}
+#chatHead{display:flex;align-items:center;gap:6px}#chatHead b{flex:1}
+#chatList{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:4px;overscroll-behavior:contain}
+.cm{align-self:flex-start;max-width:85%;background:#eef2f7;border-radius:12px;padding:4px 10px;font-size:14px;overflow-wrap:anywhere}
+.cm b{display:block;font-size:11px;color:#56637a}
+.cm.me{align-self:flex-end;background:#d9f5e3}
+#chatQuick{display:flex;gap:4px}#chatQuick button{flex:1;padding:.2em 0;font-size:18px}
+#chatForm{display:flex;gap:6px}#chatForm input{flex:1;font-size:16px}
+.overlay{padding-bottom:72px}
+@media (orientation:portrait){#chatBtn{bottom:calc(36dvh + 14px)}body.inOverlay #chatBtn{bottom:12px}}
+@media (orientation:landscape){#chatBtn{right:auto;left:10px}#chatBox{right:auto;left:8px}}
 </style>
 </head>
 <body>
@@ -85,6 +99,13 @@ dialog>*+*{margin-top:8px}
 <div class="overlay" id="lobby" hidden><div class="sheet" id="lobbyBody"></div></div>
 <div class="overlay" id="results" hidden><div class="sheet" id="resultsBody"></div></div>
 <dialog id="menu"></dialog>
+<button class="green" id="chatBtn" title="Chat" hidden>💬<span id="chatBadge" hidden></span></button>
+<div id="chatBox" hidden>
+  <div id="chatHead"><b>💬 Chat trong phòng</b><button type="button" class="alt small" id="chatClose" title="Đóng">✕</button></div>
+  <div id="chatList"></div>
+  <div id="chatQuick"></div>
+  <form id="chatForm"><input id="chatInput" maxlength="150" placeholder="Nhắn gì đó…" autocomplete="off" enterkeyhint="send"><button class="green">Gửi</button></form>
+</div>
 <div id="pop"></div>
 <div id="notes"></div>
 <div class="err" id="err" hidden></div>
@@ -140,7 +161,33 @@ function describe(m) {
   if (m.kind === 'climb') return `⭐ ${n} lên bậc ${m.to - S.arms * PER + 1}`;
   return `${n}: đi ${m.to - S.horses[cur().id][m.h]} ô${m.to === S.arms * PER - 1 ? ' (tới cửa chuồng)' : ''}${kick}`;
 }
-function choose(k) { selected = null; send('move', { k, rolls: S.rolls }); }
+function choose(k) {
+  selected = null;
+  if (S.phase === 'card' && S.card.pick) return dragTo(k); // chạm ô trên bàn khi đang kéo quân
+  send('move', { k, rolls: S.rolls });
+}
+let dragT = 0;
+const dragTo = (cell) => send('drag', { t: Math.min(dragT, S.card.pick.horses.length - 1), cell, card: S.card.n });
+function cellName(c) {
+  const k = Math.floor(c / PER), j = c % PER, name = S.seatNames[k];
+  return j === 7 ? `Mũi xuất quân ${name}` : j === 6 ? `Cửa chuồng ${name}` : `Cánh ${name} · ô ${j < 6 ? j + 1 : j - 7}${j < 6 ? ' (trước cửa)' : ' (sau mũi)'}`;
+}
+function drawDragPanel() {
+  const { horses, cells } = S.card.pick;
+  return `<div class="note">🪝 Chọn quân cần kéo, rồi <b>chạm vào ô trên bàn</b> (hoặc chọn trong danh sách):</div>
+    <div class="row" style="flex-direction:column">${horses.map((t, i) => `<button class="${i === dragT ? 'green' : 'alt'}" data-a="dragt" data-i="${i}">${esc(t.label)}</button>`).join('')}
+    <select id="dragCell"><option value="">— chọn ô thả —</option>${cells.map((c) => `<option value="${c}">${esc(cellName(c))}</option>`).join('')}</select>
+    <button class="alt" data-a="card" data-k="${S.card.options.length - 1}">✋ Bỏ qua</button></div>`;
+}
+function drawDragTargets() {
+  if (!myTurn() || S.phase !== 'card' || !S.card.pick) return;
+  for (const c of S.card.pick.cells) {
+    const q = G.track(c);
+    const dot = mesh(geo('dragdot', () => new THREE.TorusGeometry(.3, .045, 6, 20)), new THREE.MeshBasicMaterial({ color: 0x00c8ff }), q.x, .1, q.y, hintsG);
+    dot.rotation.x = Math.PI / 2;
+    targets.push({ at: new THREE.Vector3(q.x, .1, q.y), move: c });
+  }
+}
 // Tiếng nổ / chém (nhiễu trắng)
 function noise(dur = .3, freq = 900, vol = .3) {
   if (!sound || !audio) return;
@@ -186,6 +233,7 @@ function drawPanel() {
     if (S.phase === 'over') h = '<div class="row"><button class="green" data-a="showres">🏆 Xem xếp hạng</button></div>';
     else if (S.phase === 'order') h = '<div class="note">Đổ xúc xắc giành lượt: điểm cao đi trước, bằng điểm đổ lại.</div>' + (mine ? '<div class="row"><button class="green" data-a="roll">🎲 Đổ giành lượt</button></div>' : '');
     else if (S.phase === 'roll') h = mine ? '<div class="row"><button class="green" data-a="roll">🎲 Đổ xúc xắc</button></div>' : '';
+    else if (S.phase === 'card' && S.card.pick && mine) h = drawDragPanel();
     else if (S.phase === 'card') h = mine
       ? '<div class="note">🃏 Ngựa ' + (S.card.h + 1) + ' mở được thẻ! Chọn 1:</div><div class="row" style="flex-direction:column">' + S.card.options.map((c, k) => `<button class="${c.kind === 'skip' ? 'alt' : ''}" data-a="card" data-k="${k}">${c.icon} ${esc(c.label)}</button>`).join('') + '</div>'
       : `<div class="note">🃏 ${esc(p.name)} đang chọn thẻ bài…</div>`;
@@ -210,7 +258,8 @@ function drawLobby() {
   $('lobbyBody').innerHTML = `<h2>🐎 Phòng chờ</h2>
     <small>Mã phòng <b>${location.pathname.split('/')[2]}</b> — gửi bạn bè link: <b>${(/^(localhost|127\.|10\.|192\.168\.|172\.)/.test(location.hostname) && S.urls.length ? S.urls : [location.href]).map(esc).join(' · ')}</b></small>
     <div>${S.players.map((p) => `<div class="pl" style="--c:${COLORS[p.seat]};margin-top:5px"><span class="n" style="text-align:left">${p.bot ? '🤖 ' : ''}${esc(p.name)}${S.mine.includes(p.id) ? ' (máy này)' : ''} — ${S.seatNames[p.seat]} · ${NATIONS[p.seat].flag} ${NATIONS[p.seat].name}</span>${host ? `<button class="small alt" data-a="kick" data-id="${p.id}">✕</button>` : ''}</div>`).join('')}</div>
-    ${S.mine.length ? `<div><b>Chọn màu chuồng</b><div class="seats">${Array.from({ length: S.arms }, (_, k) => `<button style="background:${COLORS[k]}" data-a="seat" data-seat="${k}" ${S.players.some((p) => p.seat === k) ? 'disabled' : ''} title="${S.seatNames[k]} - ${NATIONS[k].name}">${NATIONS[k].flag}</button>`).join('')}</div></div>` : ''}
+    ${S.mine.length ? `<div><b>Chọn màu chuồng</b><div class="seats">${Array.from({ length: S.arms }, (_, k) => `<button style="background:${COLORS[k]}" data-a="seat" data-seat="${k}" ${S.players.some((p) => p.seat === k) ? 'disabled' : ''} title="${S.seatNames[k]}"></button>`).join('')}</div></div>` : ''}
+    ${S.mine.length ? `<div><b>Chọn nước (quân của bạn)</b><div class="seats">${NATION_LIST.map((n, i) => { const o = S.players.find((p) => p.nation === i); const me = o && o.id === S.mine[0]; return `<button style="background:${me ? '#ffd34d' : '#fff'};border-color:${o ? COLORS[o.seat] : '#ccc'};font-size:20px" data-a="nation" data-n="${i}" ${o && !o.bot && !me ? 'disabled' : ''} title="${n.name}">${n.flag}</button>`; }).join('')}</div></div>` : ''}
     <div class="row"><input id="localName" maxlength="16" placeholder="Người chơi cùng máy này"><button class="alt" data-a="addlocal" style="flex:0">Thêm</button></div>
     ${host ? `<label>Chủ phòng tham gia chơi <input type="checkbox" id="hostplay" ${S.players.some((p) => S.mine.includes(p.id) && p.name === S.host.name) ? 'checked' : ''}></label>` : ''}
     ${host ? '<div class="row"><button class="alt" data-a="addbot">🤖 Thêm máy chơi</button></div>' : ''}
@@ -282,6 +331,7 @@ function effects(prev) {
 async function render(next) {
   const prev = S && S.gid === next.gid ? S : null;
   S = next;
+  applyNations();
   buildBoard();
   const rolled = prev && S.rolls !== prev.rolls;
   drawDice(rolled);
@@ -289,7 +339,7 @@ async function render(next) {
   if (rolled && !document.hidden) { clearHints(); tune([200, 260, 320]); await wait(850); }
   await drawHorses(!!prev, prev ? S.fx.filter((e) => e.n > prev.fxN) : []);
   drawCards();
-  drawPanel(); drawChoices(); drawResults();
+  drawPanel(); drawChoices(); drawDragTargets(); drawResults();
   if ($('menu').open) drawMenu();
   if (prev) effects(prev);
 }
@@ -316,6 +366,8 @@ document.addEventListener('click', async (e) => {
   if (a === 'move') return choose(Number(b.dataset.k));
   if (a === 'pass') { selected = null; return send('pass', { rolls: S.rolls }); }
   if (a === 'card') return send('card', { k: Number(b.dataset.k), rolls: S.rolls, card: S.card && S.card.n });
+  if (a === 'dragt') { dragT = Number(b.dataset.i); return drawPanel(); }
+  if (a === 'nation') return send('nation', { nation: Number(b.dataset.n) });
   if (a === 'seat') return send('seat', { seat: Number(b.dataset.seat) });
   if (a === 'addlocal') { const name = $('localName').value.trim(); if (name && await send('addlocal', { name })) $('localName').value = ''; return; }
   if (a === 'kick') {
@@ -329,11 +381,56 @@ document.addEventListener('click', async (e) => {
   send(a);
 });
 document.addEventListener('change', (e) => {
+  if (e.target.id === 'dragCell') return e.target.value !== '' && dragTo(Number(e.target.value));
   if (e.target.id === 'themeSel') return setTheme(e.target.value);
   if (e.target.id === 'hostplay') return send('hostplay', { value: e.target.checked });
   const key = e.target.dataset.set;
   if (key) send('setting', { key, value: e.target.type === 'checkbox' ? e.target.checked : Number(e.target.value) });
 });
+// ---------- Chat ----------
+let chatState = null, chatUnread = 0, chatSeen = null;
+const chatEl = { btn: $('chatBtn'), box: $('chatBox'), list: $('chatList'), input: $('chatInput'), badge: $('chatBadge') };
+$('chatQuick').innerHTML = ['😂', '😡', '😭', '👍', '🔥', '🐎'].map((e) => `<button type="button" class="alt" data-chat="${e}">${e}</button>`).join('');
+// vẽ ngay khi nhận tin, không chờ hoạt cảnh trên bàn chạy xong
+function drawChat(d) {
+  chatState = d;
+  const inRoom = d.mine.length > 0 || d.isHost;
+  chatEl.btn.hidden = !inRoom || !chatEl.box.hidden;
+  if (!inRoom) chatEl.box.hidden = true;
+  document.body.classList.toggle('inOverlay', !d.started || d.phase === 'over');
+  const mine = new Set(d.players.filter((p) => d.mine.includes(p.id)).map((p) => p.name));
+  if (!mine.size && d.isHost && d.host) mine.add(d.host.name);
+  // tin mới = các dòng 💬 vừa thêm vào nhật ký
+  if (chatSeen && chatSeen.gid === d.gid && d.logN > chatSeen.logN) {
+    const news = d.log.slice(-Math.min(d.logN - chatSeen.logN, d.log.length)).filter((l) => l.startsWith('💬') && ![...mine].some((n) => l.startsWith(`💬 ${n}: `)));
+    if (news.length) { tune([880, 1175]); if (chatEl.box.hidden) chatUnread += news.length; }
+  }
+  chatSeen = { gid: d.gid, logN: d.logN };
+  const html = d.chat.map((c) => `<div class="cm ${mine.has(c.name) ? 'me' : ''}"><b>${esc(c.name)}</b>${esc(c.text)}</div>`).join('') || '<div class="note">Chưa có tin nhắn.</div>';
+  if (chatEl.list.dataset.html !== html) { chatEl.list.dataset.html = html; chatEl.list.innerHTML = html; chatEl.list.scrollTop = chatEl.list.scrollHeight; }
+  chatEl.badge.hidden = !chatUnread; chatEl.badge.textContent = chatUnread > 9 ? '9+' : chatUnread;
+}
+function toggleChat(open) {
+  chatEl.box.hidden = !open; chatEl.btn.hidden = open;
+  if (open) { chatUnread = 0; chatEl.badge.hidden = true; chatEl.list.scrollTop = chatEl.list.scrollHeight; }
+}
+chatEl.btn.onclick = () => toggleChat(true);
+$('chatClose').onclick = () => toggleChat(false);
+$('chatQuick').onclick = (e) => { const b = e.target.closest('[data-chat]'); if (b) send('chat', { text: b.dataset.chat }); };
+$('chatForm').onsubmit = async (e) => {
+  e.preventDefault();
+  const text = chatEl.input.value.trim();
+  if (!text) return;
+  chatEl.input.value = '';
+  if (!(await send('chat', { text }))) chatEl.input.value = text;
+};
+// bàn phím điện thoại bật lên thì đẩy khung chat lên theo
+window.visualViewport?.addEventListener('resize', () => {
+  const gap = window.innerHeight - visualViewport.height - visualViewport.offsetTop;
+  chatEl.box.style.bottom = gap > 80 ? `${gap + 8}px` : '';
+  chatEl.box.style.height = gap > 80 ? `${visualViewport.height - 16}px` : '';
+});
+
 $('menuBtn').onclick = () => { drawMenu(); $('menu').showModal(); };
 $('join').onsubmit = (e) => { e.preventDefault(); send('join', { name: $('name').value, watch: $('watch').checked }); };
 
@@ -341,8 +438,25 @@ $('join').onsubmit = (e) => { e.preventDefault(); send('join', { name: $('name')
 <script src="game3d.js"></script>
 <script src="scenery.js"></script>
 <script>
+// ---------- Nước tự chọn: gán quân/cờ/công trình của từng chuồng theo nước người ngồi đó chọn ----------
+const NATION_LIST = NATIONS.slice();
+let nationOfSeat = [0, 1, 2, 3, 4, 5, 6, 7], rawFlag = false;
+const origFlag = flagTexture, origLandmark = landmark;
+flagTexture = (i) => origFlag(rawFlag ? i : nationOfSeat[i]);
+landmark = (seat) => { rawFlag = true; try { return origLandmark(nationOfSeat[seat]); } finally { rawFlag = false; } };
+function applyNations() {
+  const map = Array(8).fill(null);
+  S.players.forEach((p) => { if (p.seat >= 0) map[p.seat] = p.nation ?? p.seat; });
+  // chuồng trống nhận các nước chưa ai chọn
+  const rest = [0, 1, 2, 3, 4, 5, 6, 7].filter((i) => !map.includes(i));
+  map.forEach((v, k) => { if (v === null) map[k] = rest.includes(k) ? rest.splice(rest.indexOf(k), 1)[0] : rest.shift(); });
+  if (map.join() === nationOfSeat.join()) return;
+  nationOfSeat = map;
+  map.forEach((n, k) => { NATIONS[k] = NATION_LIST[n]; });
+  built = ''; // vẽ lại bàn và quân
+}
 const es = new EventSource(`events?token=${token}`);
-es.onmessage = (e) => { queue.push(JSON.parse(e.data)); pump(); };
+es.onmessage = (e) => { const d = JSON.parse(e.data); drawChat(d); queue.push(d); pump(); };
 es.onerror = () => { if (es.readyState === EventSource.CLOSED) { alert('Phòng đã đóng (máy chủ vừa khởi động lại hoặc bỏ trống quá lâu).'); location.href = '/'; } };
 // Giữ máy chủ miễn phí không ngủ khi đang có người mở trang
 setInterval(() => { if (!document.hidden) fetch('ping').catch(() => {}); }, 4 * 60e3);
