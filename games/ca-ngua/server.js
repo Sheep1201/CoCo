@@ -50,7 +50,9 @@ function addPlayer(name, token, bot = false) {
   if (S.players.some((p) => p.name.toLowerCase() === name.toLowerCase())) throw 'Tên này đã có trong phòng';
   const n = Math.max(4, S.settings.arms || 0, S.players.length + 1);
   const id = S.players.length ? Math.max(...S.players.map((p) => p.id)) + 1 : 0;
-  S.players.push({ id, seat: freeSeat(n), name, token, bot, kicked: false });
+  const seat = freeSeat(n), used = S.players.map((p) => p.nation);
+  const nation = used.includes(seat) ? [0, 1, 2, 3, 4, 5, 6, 7].find((i) => !used.includes(i)) : seat;
+  S.players.push({ id, seat, nation, name, token, bot, kicked: false });
   log(`${name} vào phòng`);
 }
 
@@ -138,8 +140,8 @@ const CARD_STEPS = PER_ARM; // j = 6 cửa chuồng, j = 7 mũi
 const hkey = (id, h) => `${id}:${h}`;
 const shielded = (o) => !!S.shield[hkey(o.p.id, o.h)];
 const maxCards = () => Math.max(3, S.arms);
-function spawnCard() {
-  if (S.cells.length >= maxCards()) return;
+function spawnCard(extra = false) {
+  if (S.cells.length >= maxCards() + (extra ? 4 : 0)) return;
   const free = [];
   for (let c = 0; c < trackLen(); c++) if (c % CARD_STEPS !== 6 && c % CARD_STEPS !== 7 && !S.cells.includes(c) && !occupant(c)) free.push(c);
   if (free.length) S.cells.push(free[crypto.randomInt(free.length)]);
@@ -180,6 +182,7 @@ function cardTools(p, h) {
       if (jump) { fx({ type: 'jump', by: q.id, h: i }); S.anim = Math.max(S.anim, 1500); }
       else S.anim += Math.abs(to - from) * 170;
     },
+    spawn: (n) => { for (let k = 0; k < n; k++) spawnCard(true); },
     shield: (i) => { S.shield[hkey(p.id, i)] = true; },
     freeze: (id) => { S.frozen[id] = true; },
     // báo kết quả cho mọi người (nhật ký + bảng thông báo)
@@ -214,11 +217,36 @@ function playCard(k) {
     log(`🃏 ${p.name}: ${c.label}`);
     fx({ type: 'cardplay', by: p.id, icon: c.icon, text: c.label });
     const result = card.play(cardTools(p, h), c);
+    if (result && result.pick) { // thẻ cần chọn thêm quân và ô đích
+      S.card = { h, n: S.fxN, options: [{ kind: 'skip', icon: '✋', label: 'Bỏ qua' }], pick: result.pick };
+      S.phase = 'card'; return;
+    }
+    if (hasWon(p)) return finish(p.id);
     // thẻ đưa ngựa tới một ô thẻ bài khác thì được bốc tiếp
     if (S.horses[p.id][h] !== from && openCard(p, h)) return;
     if (result === 'reroll') { S.phase = 'roll'; S.moves = []; S.streak = Math.max(0, S.streak - 1); return; }
   }
   endMove();
+}
+
+// Thẻ cực hiếm: kéo quân đối thủ khỏi ô chiến thắng ra một ô đường bất kỳ còn trống
+function dragOut(t, cell) {
+  const p = cur(), { horses, cells } = S.card.pick, target = horses[t];
+  if (!target || !cells.includes(cell) || occupant(cell)) throw 'Không kéo tới ô này được';
+  const q = S.players.find((x) => x.id === target.id);
+  S.card = null; S.anim = 2000;
+  S.horses[q.id][target.h] = (cell - startCell(q.seat) + trackLen()) % trackLen();
+  fx({ type: 'jump', by: q.id, h: target.h });
+  const text = `Kéo ngựa ${target.h + 1} của ${q.name} từ ô chiến thắng ra đường!`;
+  log(`🪝 ${p.name}: ${text}`); fx({ type: 'cardplay', by: p.id, icon: '🪝', text });
+  endMove();
+}
+// Máy kéo quân leo cao nhất, thả ngay trước mũi một quân của mình (để còn đá), không thì về sát mũi của chủ quân
+function botDrag() {
+  const p = cur(), { horses, cells } = S.card.pick, owner = S.players.find((x) => x.id === horses[0].id);
+  const mineCells = S.horses[p.id].filter((x) => x >= 0 && x < trackLen()).map((x) => cellOf(p.seat, x));
+  const ahead = mineCells.flatMap((c) => [3, 2, 4, 1, 5, 6].map((d) => (c + d) % trackLen())).find((c) => cells.includes(c));
+  dragOut(0, ahead ?? cells.find((c) => c === startCell(owner.seat)) ?? cells[0]);
 }
 
 // ---------- Đổ xúc xắc giành thứ tự đi ----------
@@ -315,7 +343,7 @@ function schedule() {
   const later = (ms, fn) => { timer = setTimeout(() => { if (S.gid !== gid) return; S.anim = 0; fn(); schedule(); broadcast(); }, (ms + extra) * SPEED); };
   if (S.phase === 'order' && p.bot) later(1400, orderRoll);
   else if (S.phase === 'roll' && p.bot) later(1600, roll);
-  else if (S.phase === 'card' && p.bot) later(2200, () => playCard(botCard()));
+  else if (S.phase === 'card' && p.bot) later(2200, () => (S.card.pick ? botDrag() : playCard(botCard())));
   else if (S.phase === 'move') {
     if (!S.moves.length) later(2000, endMove);
     else if (p.bot) later(1600, () => doMove(botChoice()));
@@ -384,6 +412,15 @@ function act(token, m) {
       if (!p || !Number.isInteger(seat) || seat < 0 || seat >= arms() || S.players.some((x) => x.seat === seat)) throw 'Không chọn được chuồng này';
       p.seat = seat; return;
     }
+    case 'nation': { // chọn nước bất kỳ trong 8 nước, không phụ thuộc số người
+      lobbyOnly();
+      const p = mine()[0], v = Number(m.nation);
+      if (!p || !Number.isInteger(v) || v < 0 || v > 7) throw 'Không chọn được nước này';
+      const other = S.players.find((x) => x !== p && x.nation === v);
+      if (other && !other.bot) throw `${other.name} đã chọn nước này`;
+      if (other) other.nation = p.nation; // máy thì đổi cho người
+      p.nation = v; return;
+    }
     case 'setting': {
       hostOnly();
       if (m.key === 'fly' || m.key === 'cards' || m.key === 'pass') { // đổi được cả khi đang chơi
@@ -431,6 +468,10 @@ function act(token, m) {
       if (!S.started || S.phase !== 'card' || cur().token !== token || m.rolls !== S.rolls || m.card !== S.card.n || !S.card.options[k]) throw 'Không chọn được thẻ';
       playCard(k); return;
     }
+    case 'drag': {
+      if (!S.started || S.phase !== 'card' || !S.card.pick || cur().token !== token || m.card !== S.card.n) throw 'Không kéo được';
+      S.anim = 0; dragOut(Number(m.t), Number(m.cell)); return;
+    }
     case 'kick': {
       hostOnly();
       const x = S.players.find((p) => p.id === m.id);
@@ -446,7 +487,13 @@ function act(token, m) {
       else if (ordering) orderTurn();
       else if (wasTurn) nextTurn();
       else if (S.phase === 'move') S.moves = legalMoves(cur(), S.dice);
-      else if (S.phase === 'card') S.card.options = S.card.options.filter((c) => c.target !== x.id);
+      else if (S.phase === 'card') {
+        S.card.options = S.card.options.filter((c) => c.target !== x.id);
+        if (S.card.pick) {
+          S.card.pick.horses = S.card.pick.horses.filter((t) => t.id !== x.id);
+          if (!S.card.pick.horses.length) playCard(S.card.options.length - 1);
+        }
+      }
       return;
     }
     case 'endgame':
